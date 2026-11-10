@@ -1583,7 +1583,9 @@ function updateChart(workouts, filterValue) {
           pointRadius: 5,
           pointHoverRadius: 7,
           tension: 0.4,
-          fill: true,
+          // Вісь часу човника перевернута (менший час — вище), тож заливка
+          // до «origin» ішла від лінії ВГОРУ. "start" — до нижнього краю (найбільший час).
+          fill: isShuttle ? "start" : true,
         },
       ],
     },
