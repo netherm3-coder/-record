@@ -11,6 +11,8 @@
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;800&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="../style.css" />
     <link rel="stylesheet" href="fund.css" />
+    <!-- Версія зафіксована, як на головній -->
+    <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js"></script>
   </head>
   <body>
     <div class="container">
@@ -52,85 +54,178 @@
 
       <div id="status" class="status-bar">Підключення...</div>
 
-      <!-- DASHBOARD -->
-      <div class="card fund-progress-card">
-        <div class="fund-goal-label">Ціль (з урахуванням інфляції)</div>
-        <div class="fund-goal-value" id="fundGoalDisplay">$200,000.00</div>
-
-        <div class="fund-bar-bg">
-          <div class="fund-bar-fill" id="fundBarFill" style="width: 0%"></div>
+      <!-- ГІСТЬ: розділ особистий -->
+      <div id="fundLocked" class="card fund-locked" hidden>
+        <div class="fund-locked-icon">🔒</div>
+        <div class="fund-locked-title">Особистий розділ</div>
+        <div class="fund-locked-text">
+          Фундамент бачить лише власник. Увійди як адмін у
+          <a href="../index.html">Кімнаті Рекордів</a>.
         </div>
-        <div class="fund-percent" id="fundPercent">0.0000%</div>
+      </div>
 
-        <div class="fund-currencies">
-          <div class="fund-cur-card">
-            <div class="fund-cur-label">Портфель</div>
-            <div class="fund-cur-value" id="fundUSD">$0</div>
-          </div>
-          <div class="fund-cur-card">
-            <div class="fund-cur-label">Портфель</div>
-            <div class="fund-cur-value" id="fundUAH">0 <span>₴</span></div>
-          </div>
-          <div class="fund-cur-card">
-            <div class="fund-cur-label">P&L</div>
-            <div class="fund-cur-value" id="fundPnL">$0</div>
-          </div>
+      <div id="fundApp" hidden>
+        <div class="fund-tabs" role="tablist" aria-label="Розділи фундаменту">
+          <button type="button" class="fund-tab active" data-tab="capital" role="tab" aria-selected="true">Капітал</button>
+          <button type="button" class="fund-tab" data-tab="income" role="tab" aria-selected="false">Доходи</button>
         </div>
 
-        <div class="fund-remaining" id="fundRemaining">Залишилось: <b>$200,000</b></div>
-      </div>
+        <!-- ================= КАПІТАЛ ================= -->
+        <section id="tabCapital" class="fund-panel">
+          <!-- ЦІЛЬ -->
+          <div class="card fund-progress-card">
+            <div class="fund-goal-label">Ціль</div>
+            <div class="fund-goal-value" id="fundGoalBase">$200 000</div>
+            <div class="fund-goal-sub" id="fundGoalSub">у цінах квітня 2025</div>
 
-      <!-- INFLATION WARNING -->
-      <div class="card fund-warning" id="fundWarning" style="display:none"></div>
+            <div class="fund-bar-bg">
+              <div class="fund-bar-fill" id="fundBarFill" style="width: 0%"></div>
+            </div>
+            <div class="fund-percent" id="fundPercent">0%</div>
 
-      <!-- RATES -->
-      <div class="card fund-rates-card" id="fundRatesCard">
-        <div class="fund-rates-title">Курси валют</div>
-        <div class="fund-rates-grid" id="fundRates"></div>
-        <div class="fund-rates-updated" id="fundRatesTime">Оновлення...</div>
-      </div>
+            <div class="fund-currencies">
+              <div class="fund-cur-card">
+                <div class="fund-cur-label">Маю</div>
+                <div class="fund-cur-value" id="capUSD">$0</div>
+              </div>
+              <div class="fund-cur-card">
+                <div class="fund-cur-label">Маю</div>
+                <div class="fund-cur-value" id="capUAH">0 <span>₴</span></div>
+              </div>
+              <div class="fund-cur-card">
+                <div class="fund-cur-label">Зміна</div>
+                <div class="fund-cur-value" id="capDelta">—</div>
+              </div>
+            </div>
 
-      <!-- ADMIN PANEL -->
-      <div class="card fund-admin" id="fundAdmin">
-        <div class="section-title" id="fundFormTitle" style="margin-bottom:0">Додати внесок</div>
+            <div class="fund-remaining" id="fundRemaining"></div>
 
-        <label>Валюта</label>
-        <select id="fundCurrency">
-          <option value="UAH">🇺🇦 Гривня (₴)</option>
-          <option value="USD">🇺🇸 Долар ($)</option>
-          <option value="EUR">🇪🇺 Євро (€)</option>
-          <option value="BTC">BTC (Bitcoin)</option>
-          <option value="USDT">USDT ($)</option>
-        </select>
-
-        <div class="fund-input-row">
-          <div>
-            <label>Сума</label>
-            <input type="number" id="fundAmount" placeholder="15000" min="0" step="any" />
+            <button type="button" class="fund-link-btn" id="inflToggle">Інфляція долара: 3% на рік ✎</button>
+            <div id="inflEditor" class="fund-infl-editor" hidden>
+              <label for="inflRate">Інфляція долара, % на рік</label>
+              <div class="fund-inline">
+                <input type="number" id="inflRate" step="0.1" min="0" max="30" inputmode="decimal" />
+                <button type="button" id="inflSave" class="fund-small-btn">Зберегти</button>
+              </div>
+              <div class="fund-hint">
+                Ціль рахується від 12.04.2025. Фактична інфляція в США у 2026 — приблизно 2,4–3,5% на рік.
+              </div>
+            </div>
           </div>
-          <div>
-            <label>Дата</label>
-            <input type="date" id="fundDate" />
+
+          <!-- ЩО МАЮ ЗАРАЗ -->
+          <div class="card fund-card">
+            <div class="fund-card-title">Що маю зараз</div>
+            <div class="fund-hint fund-asof" id="capAsOf">Ще не записано.</div>
+            <div id="capAccounts" class="fund-accounts"></div>
+            <button type="button" id="capEditBtn" class="primary-btn fund-save-btn">Оновити стан</button>
+
+            <div id="capEditor" class="fund-editor" hidden>
+              <div class="fund-hint">
+                Рахунки називаєш сам: «Моно», «Bybit», «Готівка $»… Порожні рядки не зберігаються.
+              </div>
+              <div id="capRows" class="fund-rows"></div>
+              <button type="button" id="capAddRow" class="fund-small-btn fund-add-row">+ Рахунок</button>
+
+              <label for="capDate">Дата стану</label>
+              <input type="date" id="capDate" />
+              <div class="fund-hint" id="capDateHint"></div>
+
+              <div class="fund-editor-total" id="capEditorTotal"></div>
+
+              <button type="button" id="capSave" class="primary-btn fund-save-btn">Зберегти стан</button>
+              <button type="button" id="capCancel" class="primary-btn btn-outline-danger">Скасувати</button>
+            </div>
           </div>
-        </div>
 
-        <label>Нотатка (необов'язково)</label>
-        <input type="text" id="fundNote" placeholder="Напр.: Зарплата" />
+          <!-- ДИНАМІКА КАПІТАЛУ -->
+          <div class="card fund-card">
+            <div class="fund-card-title">Скільки мав, $</div>
+            <div class="fund-chart-box" id="capChartBox" hidden><canvas id="capChart"></canvas></div>
+            <div class="fund-hint" id="capChartEmpty">Графік з'явиться після другого збереженого стану.</div>
+            <details class="fund-details" id="capHistoryWrap" hidden>
+              <summary id="capHistorySummary">Усі записи</summary>
+              <div id="capHistory"></div>
+            </details>
+          </div>
 
-        <button id="fundSaveBtn" class="primary-btn fund-save-btn">Зберегти внесок</button>
-        <button id="fundCancelEdit" class="primary-btn btn-outline-danger" style="display:none">Скасувати редагування</button>
+          <!-- КУРСИ -->
+          <div class="card fund-rates-card" id="fundRatesCard">
+            <div class="fund-rates-title">Курси валют</div>
+            <div class="fund-rates-grid" id="fundRates"></div>
+            <div class="fund-rates-updated" id="fundRatesTime">Оновлення...</div>
+          </div>
+
+          <!-- АРХІВ СТАРИХ ВНЕСКІВ -->
+          <details class="card fund-details fund-archive" id="depArchive" hidden>
+            <summary id="depSummary">Архів внесків</summary>
+            <div class="fund-hint">Старий журнал внесків — лише для перегляду. У прогрес до цілі не входить.</div>
+            <div id="depList"></div>
+          </details>
+        </section>
+
+        <!-- ================= ДОХОДИ ================= -->
+        <section id="tabIncome" class="fund-panel" hidden>
+          <!-- ПІДСУМКИ -->
+          <div class="fund-tiles" id="incTiles"></div>
+
+          <!-- ФОРМА -->
+          <div class="card fund-card">
+            <div class="fund-card-title" id="incFormTitle">Додати дохід</div>
+            <div class="fund-chips" id="incChips"></div>
+
+            <div class="fund-input-row">
+              <div>
+                <label for="incMonth">Місяць</label>
+                <input type="month" id="incMonth" />
+              </div>
+              <div>
+                <label for="incCurrency">Валюта</label>
+                <select id="incCurrency">
+                  <option value="UAH">₴ Гривня</option>
+                  <option value="USD">$ Долар</option>
+                  <option value="EUR">€ Євро</option>
+                  <option value="USDT">USDT</option>
+                </select>
+              </div>
+            </div>
+
+            <label for="incSource">Джерело</label>
+            <input type="text" id="incSource" list="incSourceList" placeholder="Напр. Грошове забезпечення" autocomplete="off" />
+            <datalist id="incSourceList"></datalist>
+
+            <label for="incAmount">Сума</label>
+            <input type="number" id="incAmount" min="0" step="any" inputmode="decimal" placeholder="10000" />
+
+            <label for="incNote">Нотатка (необов'язково)</label>
+            <input type="text" id="incNote" placeholder="Напр. продав навушники" />
+
+            <button type="button" id="incSave" class="primary-btn fund-save-btn">Записати</button>
+            <button type="button" id="incCancel" class="primary-btn btn-outline-danger" hidden>Скасувати редагування</button>
+          </div>
+
+          <!-- ГРАФІК -->
+          <div class="card fund-card">
+            <div class="fund-card-head">
+              <div class="fund-card-title">Дохід по місяцях</div>
+              <div class="fund-seg" role="group" aria-label="Валюта графіка">
+                <button type="button" class="active" data-cur="UAH" aria-pressed="true">₴</button>
+                <button type="button" data-cur="USD" aria-pressed="false">$</button>
+              </div>
+            </div>
+            <div class="fund-chart-box" id="incChartBox" hidden><canvas id="incChart"></canvas></div>
+            <div class="fund-hint" id="incChartEmpty">Тут будуть стовпчики по місяцях, розбиті за джерелами.</div>
+          </div>
+
+          <!-- МІСЯЦІ -->
+          <div class="section-title">Місяці</div>
+          <div id="incMonths"></div>
+          <div id="incEmpty" class="empty-state">Ще немає доходів. Додай перший запис вище.</div>
+        </section>
       </div>
-
-      <!-- LOGIN HINT -->
-      <div id="fundLoginHint" class="fund-login-hint" style="display:none">
-        Увійдіть як адмін у <a href="../index.html">Кімнаті Рекордів</a>, щоб додавати внески
-      </div>
-
-      <!-- HISTORY -->
-      <div class="section-title">Історія внесків</div>
-      <div id="fundTimeline"></div>
-      <div id="fundEmpty" class="empty-state" style="display:none">Ще немає внесків. Час покласти перший камінь.</div>
     </div>
+
+    <div id="fundToast" class="fund-toast" role="status" aria-live="polite"></div>
 
     <script type="module" src="fund.js"></script>
     <script src="../music.js"></script>
