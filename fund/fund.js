@@ -4,8 +4,10 @@
 //    fund_snapshots/{YYYY-MM-DD} { date, accounts:[{name, currency, amount}],
 //                                   totalUSD, totalUAH, rates, createdAt, updatedAt }
 //    fund_settings/main          { inflationRate, updatedAt }
-//    income_logs/{auto}          { month:"YYYY-MM", source, amount, currency, rateUSD,
-//                                   rateEUR, amountUAH, amountUSD, note, createdAt, updatedAt }
+//    income_logs/{auto}          { date:"YYYY-MM-DD", month:"YYYY-MM" (з дати — за ним звіти),
+//                                   source, amount, currency, rateUSD, rateEUR, amountUAH,
+//                                   amountUSD, note, createdAt, updatedAt }
+//                                   Ранні записи мають лише month, без date.
 //    fund_deposits/{auto}        старий журнал внесків — тепер лише архів для перегляду
 // ================================================================
 
@@ -148,15 +150,10 @@ async function nbuRate(valcode, ymd) {
   return null;
 }
 
-// Поточний місяць — курс сьогодні; минулий — курс на останній день того місяця
-async function ratesForMonth(month, currency) {
-  const today = new Date();
-  let d = today;
-  if (month < monthKey(today)) {
-    const [y, m] = month.split("-").map(Number);
-    d = new Date(y, m, 0);
-  }
-  const ymd = d.getFullYear() + pad2(d.getMonth() + 1) + pad2(d.getDate());
+// Курс НБУ на дату доходу (майбутня дата — сьогоднішній курс)
+async function ratesForDate(iso, currency) {
+  const day = iso < todayISO() ? iso : todayISO();
+  const ymd = day.replace(/-/g, "");
   const usd = await nbuRate("USD", ymd);
   const eur = currency === "EUR" ? await nbuRate("EUR", ymd) : null;
   return { usdUah: usd || rates.usdUah, eurUah: eur || rates.eurUah };
@@ -619,12 +616,23 @@ const SERIES = {
 };
 const OTHER_COLOR = { dark: "#64748b", light: "#94a3b8" };
 
+// Місяць звіту: з поля month, а для запису без нього — з дати
+function incomeMonth(e) {
+  if (e.month) return e.month;
+  return e.date ? String(e.date).slice(0, 7) : null;
+}
+// Ключ сортування записів усередині місяця: дата (у ранніх записів її немає)
+function incomeSortKey(e) {
+  return (e.date || (incomeMonth(e) || "") + "-00") + "|" + String(num(e.createdAt)).padStart(15, "0");
+}
+
 function groupByMonth() {
   const g = {};
   for (const e of incomes) {
-    if (!e.month) continue;
-    if (!g[e.month]) g[e.month] = { uah: 0, usd: 0, entries: [], bySource: {} };
-    const m = g[e.month];
+    const mk = incomeMonth(e);
+    if (!mk) continue;
+    if (!g[mk]) g[mk] = { uah: 0, usd: 0, entries: [], bySource: {} };
+    const m = g[mk];
     const uah = num(e.amountUAH), usd = num(e.amountUSD);
     m.uah += uah;
     m.usd += usd;
@@ -756,9 +764,11 @@ function renderMonths(groups) {
         '</span><span class="fund-src-val">' + fmtInt(curV) + " ₴</span>" + d + "</div>";
     }).join("");
 
-    const entries = g.entries.slice().sort((a, b) => num(b.createdAt) - num(a.createdAt)).map((e) =>
+    const entries = g.entries.slice().sort((a, b) => (incomeSortKey(a) < incomeSortKey(b) ? 1 : -1)).map((e) =>
       '<div class="fund-entry">' +
-        '<div class="fund-entry-main"><span class="fund-entry-src">' + esc(e.source) + "</span>" +
+        '<div class="fund-entry-main"><span class="fund-entry-src">' +
+          (e.date ? '<span class="fund-entry-day">' + esc(fmtDate(e.date).slice(0, 5)) + "</span>" : "") +
+          esc(e.source) + "</span>" +
           '<span class="fund-entry-amt">' + fmtAmount(e.amount, e.currency) +
           (e.currency !== "UAH" ? ' <span class="fund-entry-conv">≈ ' + fmtInt(e.amountUAH) + " ₴</span>" : "") + "</span></div>" +
         (e.note ? '<div class="fund-entry-note">' + esc(e.note) + "</div>" : "") +
@@ -885,7 +895,14 @@ document.querySelectorAll(".fund-seg button").forEach((b) => b.addEventListener(
 }));
 
 // ---------- Форма доходу ----------
-$("incMonth").value = monthKey();
+// День вписується будь-який, а у звіт запис іде за місяцем цієї дати
+function updateIncDateHint() {
+  const v = $("incDate").value;
+  $("incDateHint").textContent = /^\d{4}-\d{2}-\d{2}$/.test(v) ? "Піде у звіт: " + monthName(v.slice(0, 7)) : "";
+}
+$("incDate").addEventListener("input", updateIncDateHint);
+$("incDate").value = todayISO();
+updateIncDateHint();
 
 function resetIncomeForm() {
   editingIncomeId = null;
@@ -896,31 +913,32 @@ function resetIncomeForm() {
   $("incSave").textContent = "Записати";
   $("incCancel").hidden = true;
 }
-$("incCancel").addEventListener("click", () => { resetIncomeForm(); $("incMonth").value = monthKey(); });
+$("incCancel").addEventListener("click", () => { resetIncomeForm(); $("incDate").value = todayISO(); updateIncDateHint(); });
 
 $("incSave").addEventListener("click", async () => {
-  const month = $("incMonth").value;
+  const date = $("incDate").value;
   const source = $("incSource").value.trim();
   const amount = parseFloat(String($("incAmount").value).replace(",", "."));
   const currency = $("incCurrency").value;
   const note = $("incNote").value.trim();
 
-  if (!/^\d{4}-\d{2}$/.test(month)) { toast("Вкажи місяць", true); return; }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast("Вкажи дату", true); return; }
+  const month = date.slice(0, 7);
   if (!source) { toast("Вкажи джерело", true); $("incSource").focus(); return; }
   if (!Number.isFinite(amount) || amount <= 0) { toast("Вкажи суму", true); $("incAmount").focus(); return; }
-  if (month > monthKey() && !confirm(monthName(month) + " ще не настав. Все одно записати?")) return;
+  if (date > todayISO() && !confirm(fmtDate(date) + " ще не настало. Все одно записати?")) return;
 
   const btn = $("incSave");
   btn.disabled = true;
   btn.textContent = "Збереження...";
   try {
-    const r = await ratesForMonth(month, currency);
+    const r = await ratesForDate(date, currency);
     let amountUAH, amountUSD;
     if (currency === "UAH") { amountUAH = amount; amountUSD = amount / r.usdUah; }
     else if (currency === "EUR") { amountUAH = amount * r.eurUah; amountUSD = amountUAH / r.usdUah; }
     else { amountUSD = amount; amountUAH = amount * r.usdUah; } // USD, USDT
     const data = {
-      month, source, amount, currency, note,
+      date, month, source, amount, currency, note,
       rateUSD: r.usdUah,
       rateEUR: currency === "EUR" ? r.eurUah : null,
       amountUAH: Math.round(amountUAH * 100) / 100,
@@ -949,7 +967,9 @@ function editIncome(id) {
   const e = incomes.find((x) => x.id === id);
   if (!e) return;
   editingIncomeId = id;
-  $("incMonth").value = e.month;
+  // У ранніх записів дня немає — підставляємо 1-ше число їхнього місяця
+  $("incDate").value = e.date || (incomeMonth(e) + "-01");
+  updateIncDateHint();
   $("incSource").value = e.source || "";
   $("incAmount").value = e.amount;
   $("incCurrency").value = e.currency || "UAH";
