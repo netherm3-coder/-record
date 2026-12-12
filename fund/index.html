@@ -95,6 +95,7 @@
               <div class="fund-cur-card">
                 <div class="fund-cur-label">Зміна</div>
                 <div class="fund-cur-value" id="capDelta">—</div>
+                <div class="fund-cur-sub" id="capDeltaRef"></div>
               </div>
             </div>
 
@@ -166,6 +167,19 @@
 
         <!-- ================= ДОХОДИ ================= -->
         <section id="tabIncome" class="fund-panel" hidden>
+          <!-- ЩО ПОКАЗУВАТИ: підсумки, графік і місяці нижче -->
+          <div class="fund-filter" role="group" aria-label="Що показувати">
+            <div>
+              <label for="incPeriod">Період</label>
+              <select id="incPeriod"><option value="12m">Останні 12 міс.</option></select>
+            </div>
+            <div>
+              <label for="incSourceFilter">Джерело</label>
+              <select id="incSourceFilter"><option value="">Усі джерела</option></select>
+            </div>
+            <button type="button" class="fund-link-btn fund-rename" id="incRenameSrc" hidden>✎ Перейменувати чи об'єднати</button>
+          </div>
+
           <!-- ПІДСУМКИ -->
           <div class="fund-tiles" id="incTiles"></div>
 
@@ -192,14 +206,14 @@
             <div class="fund-hint fund-date-hint" id="incDateHint"></div>
 
             <label for="incSource">Джерело</label>
-            <input type="text" id="incSource" list="incSourceList" placeholder="Напр. Грошове забезпечення" autocomplete="off" />
+            <input type="text" id="incSource" list="incSourceList" placeholder="Напр. Грошове забезпечення" autocomplete="off" enterkeyhint="next" />
             <datalist id="incSourceList"></datalist>
 
             <label for="incAmount">Сума</label>
-            <input type="number" id="incAmount" min="0" step="any" inputmode="decimal" placeholder="10000" />
+            <input type="number" id="incAmount" min="0" step="any" inputmode="decimal" placeholder="10000" enterkeyhint="next" />
 
             <label for="incNote">Нотатка (необов'язково)</label>
-            <input type="text" id="incNote" placeholder="Напр. продав навушники" />
+            <input type="text" id="incNote" placeholder="Напр. продав навушники" enterkeyhint="done" />
 
             <button type="button" id="incSave" class="primary-btn fund-save-btn">Записати</button>
             <button type="button" id="incCancel" class="primary-btn btn-outline-danger" hidden>Скасувати редагування</button>
@@ -222,6 +236,8 @@
           <div class="section-title">Місяці</div>
           <div id="incMonths"></div>
           <div id="incEmpty" class="empty-state">Ще немає доходів. Додай перший запис вище.</div>
+
+          <button type="button" id="incExport" class="fund-export">⬇ Завантажити всі доходи (CSV)</button>
         </section>
       </div>
     </div>

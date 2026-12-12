@@ -26,6 +26,11 @@
   color: var(--highlight);
 }
 
+/* Статус буває довшим за «Хмара синхронізована» — переноситься, а не розпирає сторінку */
+#status { white-space: normal; max-width: 100%; }
+#status.warn { color: var(--highlight); }
+#status.err { color: var(--danger); }
+
 /* === ГІСТЬ === */
 .fund-locked {
   text-align: center;
@@ -239,6 +244,13 @@
   font-size: 0.7rem;
   color: var(--text-muted);
 }
+.fund-cur-sub {
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+.fund-cur-sub:empty { display: none; }
 .fund-remaining {
   font-size: 0.9rem;
   font-weight: 800;
@@ -343,6 +355,8 @@
   border-top: 1px solid var(--border);
 }
 .fund-snap-date { font-weight: 800; color: var(--text-main); }
+.fund-snap-actions { display: flex; gap: 6px; }
+.fund-snap-actions .btn-edit { margin-right: 0; }
 .fund-snap-sum { font-size: 0.88rem; color: var(--highlight); font-weight: 800; font-variant-numeric: tabular-nums; }
 .fund-snap-acc { font-size: 0.78rem; color: var(--text-muted); overflow-wrap: anywhere; }
 
@@ -397,6 +411,29 @@
   opacity: 0.7;
 }
 
+/* === ДОХОДИ: ПЕРІОД І ДЖЕРЕЛО === */
+.fund-filter {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 10px;
+  padding: 12px 14px 14px;
+  margin-bottom: 14px;
+  background: var(--card-bg);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+}
+.fund-filter label { margin-top: 0; }
+.fund-filter select { padding: 11px 10px; font-size: 0.95rem; }
+.fund-rename {
+  grid-column: 1 / -1;
+  justify-self: start;
+  margin-top: -2px;
+  padding: 4px 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.fund-rename:disabled { opacity: 0.5; cursor: default; }
+
 /* === ДОХОДИ: ПІДСУМКИ === */
 .fund-tiles {
   display: grid;
@@ -432,6 +469,7 @@
   overflow-wrap: anywhere;
 }
 .fund-tile-main .fund-tile-value { font-size: 1.7rem; color: var(--highlight); }
+.fund-tile-wide { grid-column: 1 / -1; }
 .fund-tile-sub {
   font-size: 0.78rem;
   color: var(--text-muted);
@@ -499,6 +537,32 @@
 }
 
 /* === ДОХОДИ: МІСЯЦІ === */
+.fund-year-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  margin: 18px 4px 10px;
+  font-weight: 800;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+}
+.fund-year-head span:first-child { color: var(--text-main); font-size: 1.05rem; }
+.fund-export {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 14px;
+  border: 1px dashed var(--border);
+  border-radius: 16px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+}
 .fund-month { padding: 16px 18px; }
 .fund-month summary {
   display: flex;
@@ -568,8 +632,17 @@
 .fund-entry-amt { font-weight: 800; color: var(--text-main); font-variant-numeric: tabular-nums; }
 .fund-entry-conv { font-size: 0.75rem; color: var(--text-muted); font-weight: 700; }
 .fund-entry-note { font-size: 0.8rem; color: var(--text-muted); font-style: italic; margin-top: 2px; overflow-wrap: anywhere; }
-.fund-entry-actions { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }
+.fund-entry-actions { display: flex; justify-content: flex-end; align-items: center; gap: 6px; margin-top: 6px; }
 .fund-entry-actions .btn-edit { margin-right: 0; }
+/* Записано на телефоні, але хмара ще не підтвердила (офлайн) */
+.fund-pending {
+  font-size: 0.72rem;
+  font-weight: 800;
+  color: var(--highlight);
+  white-space: nowrap;
+}
+.fund-entry-actions .fund-pending { margin-right: auto; }
+.fund-snap-date .fund-pending { margin-left: 6px; }
 
 /* === ТОСТ === */
 .fund-toast {
@@ -605,4 +678,7 @@
   .fund-goal-value { font-size: 1.5rem; }
   .fund-rates-grid { grid-template-columns: 1fr; }
   .fund-row-line { grid-template-columns: minmax(0, 1fr) minmax(0, 6.5rem) auto; }
+  /* «Останні 12 міс.» не обрізається на вузькому екрані */
+  .fund-filter { padding: 12px 10px 12px; gap: 8px; }
+  .fund-filter select { padding: 11px 6px 11px 8px; font-size: 0.86rem; }
 }
