@@ -3,7 +3,9 @@
 //  Firestore — усе лише для адміна (див. firestore.rules):
 //    fund_snapshots/{YYYY-MM-DD} { date, accounts:[{name, currency, amount}],
 //                                   totalUSD, totalUAH, rates, createdAt, updatedAt }
-//    fund_settings/main          { inflationRate, updatedAt }
+//    fund_settings/main          { inflationRate, goalAmount, goalCurrency ("USD"|"UAH"), goalStart:"YYYY-MM-DD",
+//                                   manualRates:{usdUah, eurUah, btcUsd, goldPerGram} (null — авто),
+//                                   hiddenSources:[назви, яких не пропонувати при записі], updatedAt }
 //    income_logs/{auto}          { date:"YYYY-MM-DD", month:"YYYY-MM" (з дати — за ним журнал),
 //                                   source, amount, currency, note, createdAt, updatedAt }
 //                                   Старіші записи мають ще amountUAH/amountUSD/rateUSD/rateEUR —
@@ -68,6 +70,8 @@ let listenFailed = false;  // помилку доступу в статусі н
 let offlineTimer = null;
 let sheetOpener = null;    // куди повернути фокус після панелі
 let sheetSeq = 0;
+let sheetKind = null;     // яка панель відкрита — щоб оновити її, коли прийдуть курси
+let revealTimer = null;
 
 function loadPref(key, def) { try { return localStorage.getItem(key) || def; } catch (e) { return def; } }
 function savePref(key, v) { try { localStorage.setItem(key, v); } catch (e) {} }
@@ -83,35 +87,76 @@ const ICON = {
   check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
   chevron: svg('<path d="M6 9l6 6 6-6"/>'),
   download: svg('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>'),
+  upload: svg('<path d="M12 16V5M7 10l5-5 5 5M5 20h14"/>'),
   close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
 };
 const PENDING = '<span class="pending">' + ICON.clock + "не в хмарі</span>";
 
-// ================= ЦІЛЬ =================
-const BASE_GOAL_USD = 200000;
-const GOAL_START = new Date(2025, 3, 12); // 12.04.2025 — коли поставив ціль
-const DEFAULT_INFLATION = 0.03;           // фактична інфляція долара у 2026 — ~2,4–3,5%
-let inflationRate = DEFAULT_INFLATION;    // з fund_settings/main
+// ================= НАЛАШТУВАННЯ (fund_settings/main) =================
+// Ціль, інфляція, курси вручну, сховані джерела — спільні для всіх пристроїв
+const DEFAULTS = {
+  inflationRate: 0.03,        // фактична інфляція долара у 2026 — ~2,4–3,5%
+  goalAmount: 200000,
+  goalCurrency: "USD",
+  goalStart: "2025-04-12",    // коли поставив ціль
+  manualRates: {},
+  hiddenSources: [],
+};
+const settings = { ...DEFAULTS };
 
-function adjustedTarget() {
-  const years = Math.max(0, (Date.now() - GOAL_START.getTime()) / (365.25 * 864e5));
-  return BASE_GOAL_USD * Math.pow(1 + inflationRate, years);
+function applySettings(d) {
+  const r = num(d.inflationRate);
+  settings.inflationRate = d.inflationRate !== undefined && r >= 0 && r < 1 ? r : DEFAULTS.inflationRate;
+  settings.goalAmount = num(d.goalAmount) > 0 ? num(d.goalAmount) : DEFAULTS.goalAmount;
+  settings.goalCurrency = d.goalCurrency === "UAH" ? "UAH" : "USD";
+  settings.goalStart = /^\d{4}-\d{2}-\d{2}$/.test(d.goalStart || "") ? d.goalStart : DEFAULTS.goalStart;
+  settings.manualRates = d.manualRates && typeof d.manualRates === "object" ? d.manualRates : {};
+  settings.hiddenSources = Array.isArray(d.hiddenSources) ? d.hiddenSources : [];
 }
 
-// ================= КУРСИ (для капіталу) =================
-let rates = {
+async function saveSettings(patch, okText) {
+  Object.assign(settings, patch);
+  renderCapital();
+  renderMenuValues();
+  try {
+    const res = await commit(setDoc(doc(db, "fund_settings", "main"), { ...patch, updatedAt: Date.now() }, { merge: true }));
+    if (okText) toast(okText + (res === "slow" ? OFFLINE_NOTE : ""));
+  } catch (e) { toastErr(e); }
+}
+
+// ================= ЦІЛЬ =================
+// Ціль у своїй валюті, зростає на інфляцію від дати старту
+function adjustedTarget() {
+  const years = Math.max(0, (Date.now() - isoToDate(settings.goalStart).getTime()) / (365.25 * 864e5));
+  return settings.goalAmount * Math.pow(1 + settings.inflationRate, years);
+}
+function fmtGoal(v) { return settings.goalCurrency === "UAH" ? fmtInt(v) + " ₴" : "$" + fmtInt(v); }
+
+// ================= КУРСИ =================
+// Автоматичні — з НБУ, CoinGecko, goldprice; свій курс у налаштуваннях їх перекриває
+const RATE_DEFS = [
+  { key: "usdUah", label: "USD/UAH", fmt: (v) => fmtDec(v, 4) + " ₴", src: "НБУ" },
+  { key: "eurUah", label: "EUR/UAH", fmt: (v) => fmtDec(v, 4) + " ₴", src: "НБУ" },
+  { key: "btcUsd", label: "BTC/USD", fmt: (v) => "$" + fmtInt(v), src: "CoinGecko" },
+  { key: "goldPerGram", label: "Золото, 1 г", fmt: (v) => "$" + fmtDec(v, 2), src: "goldprice.org" },
+];
+let autoRates = {
   usdUah: parseFloat(loadPref("fund_usdUah", "")) || 41.5,
   eurUah: parseFloat(loadPref("fund_eurUah", "")) || 45.0,
   btcUsd: parseFloat(loadPref("fund_btcUsd", "")) || 65000,
   goldPerGram: parseFloat(loadPref("fund_goldGram", "")) || 95,
 };
+let ratesUpdatedAt = null;
+function isManual(k) { return num(settings.manualRates && settings.manualRates[k]) > 0; }
+function rate(k) { return isManual(k) ? num(settings.manualRates[k]) : autoRates[k]; }
+function effRates() { return { usdUah: rate("usdUah"), eurUah: rate("eurUah"), btcUsd: rate("btcUsd"), goldPerGram: rate("goldPerGram") }; }
 
 // Валюти рахунків у «Що маю»
 const CAP_CURRENCIES = [
   ["UAH", "₴"], ["USD", "$"], ["EUR", "€"], ["USDT", "USDT"], ["BTC", "BTC"], ["XAU", "Золото, г"],
 ];
 
-function toUSD(amount, cur, r = rates) {
+function toUSD(amount, cur, r = effRates()) {
   const a = num(amount);
   switch (cur) {
     case "USD": case "USDT": return a;
@@ -137,40 +182,29 @@ async function fetchJSON(url, ms = 6000) {
 async function fetchRates() {
   try {
     const d = await fetchJSON("https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?valcode=USD&json");
-    if (d?.[0]?.rate) { rates.usdUah = d[0].rate; savePref("fund_usdUah", rates.usdUah); }
+    if (d?.[0]?.rate) { autoRates.usdUah = d[0].rate; savePref("fund_usdUah", d[0].rate); }
   } catch (e) {}
   try {
     const d = await fetchJSON("https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?valcode=EUR&json");
-    if (d?.[0]?.rate) { rates.eurUah = d[0].rate; savePref("fund_eurUah", rates.eurUah); }
+    if (d?.[0]?.rate) { autoRates.eurUah = d[0].rate; savePref("fund_eurUah", d[0].rate); }
   } catch (e) {}
   try {
     const d = await fetchJSON("https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd");
-    if (d?.bitcoin?.usd) { rates.btcUsd = d.bitcoin.usd; savePref("fund_btcUsd", rates.btcUsd); }
+    if (d?.bitcoin?.usd) { autoRates.btcUsd = d.bitcoin.usd; savePref("fund_btcUsd", d.bitcoin.usd); }
   } catch (e) {}
   try {
     const d = await fetchJSON("https://data-asg.goldprice.org/dbXRates/USD");
     if (d?.items?.[0]?.xauPrice > 0) {
-      rates.goldPerGram = Math.round((d.items[0].xauPrice / 31.1035) * 100) / 100;
-      savePref("fund_goldGram", rates.goldPerGram);
+      autoRates.goldPerGram = Math.round((d.items[0].xauPrice / 31.1035) * 100) / 100;
+      savePref("fund_goldGram", autoRates.goldPerGram);
     }
   } catch (e) {}
 
-  renderRates();
+  ratesUpdatedAt = new Date();
   renderCapital(false);
+  renderMenuValues();
   if (!$("capEditor").hidden) updateEditorTotal();
-}
-
-function renderRates() {
-  $("fundRates").innerHTML =
-    rateRow("USD/UAH", fmtDec(rates.usdUah, 4) + " ₴") +
-    rateRow("EUR/UAH", fmtDec(rates.eurUah, 4) + " ₴") +
-    rateRow("BTC/USD", "$" + fmtInt(rates.btcUsd)) +
-    rateRow("Золото, 1 г", "$" + fmtDec(rates.goldPerGram, 2));
-  const now = new Date();
-  $("fundRatesTime").textContent = "Оновлено о " + pad2(now.getHours()) + ":" + pad2(now.getMinutes());
-}
-function rateRow(pair, val) {
-  return '<div class="rate-row"><span class="rate-pair">' + pair + '</span><span class="rate-val">' + val + "</span></div>";
+  if (sheetKind === "rates") refreshRatesSheet();
 }
 
 // ================= ХЕЛПЕРИ =================
@@ -294,9 +328,9 @@ function start() {
   if (unsubs.length) return;
   listenFailed = false;
   setStatus("Підключення…");
-  renderRates();
   renderCapital();
   renderIncome();
+  renderMenuValues();
   fetchRates();
   rateTimer = setInterval(fetchRates, 5 * 60 * 1000);
 
@@ -309,9 +343,10 @@ function start() {
   }, onListenError));
 
   unsubs.push(onSnapshot(doc(db, "fund_settings", "main"), (d) => {
-    const r = d.exists() ? num(d.data().inflationRate) : DEFAULT_INFLATION;
-    inflationRate = r >= 0 && r < 1 ? r : DEFAULT_INFLATION;
+    applySettings(d.exists() ? d.data() : {});
     renderCapital();
+    renderIncome();
+    renderMenuValues();
   }, onListenError));
 
   unsubs.push(onSnapshot(query(collection(db, "income_logs"), orderBy("month", "desc"), limit(3000)), { includeMetadataChanges: true }, (snap) => {
@@ -407,17 +442,20 @@ function renderCapital(withChart = true) {
   const s = snapshots[0] || null;
   const target = adjustedTarget();
   const totalUSD = s ? snapLiveUSD(s) : 0;
-  const pct = target > 0 ? (totalUSD / target) * 100 : 0;
+  const have = settings.goalCurrency === "UAH" ? totalUSD * rate("usdUah") : totalUSD; // у валюті цілі
+  const pct = target > 0 ? (have / target) * 100 : 0;
 
-  // Ціль: база в цінах квітня 2025 + скільки це сьогодні
-  $("fundGoalBase").textContent = "$" + fmtInt(BASE_GOAL_USD);
-  $("fundGoalSub").innerHTML = "у цінах квітня 2025, сьогодні це <b>$" + fmtInt(target) + "</b>";
-  $("inflText").textContent = "Інфляція долара " + fmtUpTo(inflationRate * 100, 2) + "% на рік";
+  // Ціль: сума в цінах місяця старту + скільки це сьогодні з інфляцією
+  const st = isoToDate(settings.goalStart);
+  $("fundGoalBase").textContent = fmtGoal(settings.goalAmount);
+  $("fundGoalSub").innerHTML = settings.inflationRate > 0
+    ? "у цінах " + MONTHS_GEN[st.getMonth()] + " " + st.getFullYear() + ", сьогодні це <b>" + fmtGoal(target) + "</b>"
+    : "без поправки на інфляцію";
 
   $("fundBarFill").style.width = Math.min(pct, 100) + "%";
   $("fundPercent").textContent = pct > 0 && pct < 0.01 ? "< 0,01%" : fmtDec(pct, 2) + "%";
   $("capUSD").textContent = fmtUSD(totalUSD);
-  $("capUAH").textContent = fmtInt(totalUSD * rates.usdUah) + " ₴";
+  $("capUAH").textContent = fmtInt(totalUSD * rate("usdUah")) + " ₴";
 
   // Зміна між двома останніми станами; від якої дати — підписано
   const dEl = $("capDelta");
@@ -432,8 +470,7 @@ function renderCapital(withChart = true) {
     $("capDeltaRef").textContent = "";
   }
 
-  const remain = Math.max(target - totalUSD, 0);
-  $("fundRemaining").innerHTML = "Залишилось <b>$" + fmtInt(remain) + "</b>";
+  $("fundRemaining").innerHTML = "Залишилось <b>" + fmtGoal(Math.max(target - have, 0)) + "</b>";
 
   // Рахунки
   if (!s) {
@@ -448,7 +485,7 @@ function renderCapital(withChart = true) {
       const share = totalUSD > 0 ? Math.round((a.usd / totalUSD) * 100) : 0;
       return '<div class="acc">' +
         '<div class="acc-main"><div class="acc-name">' + esc(a.name) + '</div><div class="acc-share">' + share + "%</div></div>" +
-        '<div class="acc-side"><div class="acc-amt">' + fmtAmount(a.amount, a.currency) + "</div>" +
+        '<div class="acc-side sens"><div class="acc-amt">' + fmtAmount(a.amount, a.currency) + "</div>" +
           (a.currency === "USD" || a.currency === "USDT" ? "" : '<div class="acc-usd">≈ ' + fmtUSD(a.usd) + "</div>") +
         "</div>" +
       "</div>";
@@ -467,7 +504,7 @@ function renderCapHistory() {
     '<div class="snap">' +
       '<div class="snap-main">' +
         '<div class="snap-date">' + fmtDate(s.date) + (s._pending ? PENDING : "") + "</div>" +
-        '<div class="snap-sum">' + fmtUSD(num(s.totalUSD)) + "<span>" + fmtInt(s.totalUAH) + " ₴</span></div>" +
+        '<div class="snap-sum sens">' + fmtUSD(num(s.totalUSD)) + "<span>" + fmtInt(s.totalUAH) + " ₴</span></div>" +
         '<div class="snap-acc">' + (s.accounts || []).map((a) => esc(a.name)).join(", ") + "</div>" +
       "</div>" +
       '<button type="button" class="icon-btn icon-btn-sm" data-edit-snap="' + esc(s.id) + '" aria-label="Виправити стан на ' + fmtDate(s.date) + '">' + ICON.pencil + "</button>" +
@@ -557,28 +594,6 @@ function renderCapChart(animate = false) {
   });
 }
 
-// ---------- Інфляція ----------
-$("inflToggle").addEventListener("click", () => {
-  const ed = $("inflEditor");
-  ed.hidden = !ed.hidden;
-  $("inflToggle").setAttribute("aria-expanded", ed.hidden ? "false" : "true");
-  $("inflToggle").textContent = ed.hidden ? "Змінити" : "Сховати";
-  if (!ed.hidden) $("inflRate").value = fmtUpTo(inflationRate * 100, 2).replace(",", ".");
-});
-$("inflSave").addEventListener("click", async () => {
-  const v = parseFloat(String($("inflRate").value).replace(",", "."));
-  if (!Number.isFinite(v) || v < 0 || v > 30) { toast("Вкажи від 0 до 30%", true); return; }
-  inflationRate = v / 100;
-  renderCapital();
-  $("inflEditor").hidden = true;
-  $("inflToggle").setAttribute("aria-expanded", "false");
-  $("inflToggle").textContent = "Змінити";
-  try {
-    const res = await commit(setDoc(doc(db, "fund_settings", "main"), { inflationRate, updatedAt: Date.now() }, { merge: true }));
-    toast("Інфляцію збережено: " + fmtUpTo(v, 2) + "%" + (res === "slow" ? OFFLINE_NOTE : ""));
-  } catch (e) { toastErr(e); }
-});
-
 // ---------- Редактор «Що маю зараз» ----------
 function currencyOptions(sel) {
   return CAP_CURRENCIES.map(([v, l]) => '<option value="' + v + '"' + (v === sel ? " selected" : "") + ">" + l + "</option>").join("");
@@ -610,7 +625,7 @@ function readRows() {
 
 function updateEditorTotal() {
   const usd = readRows().reduce((t, r) => t + toUSD(num(r.amountRaw), r.currency), 0);
-  $("capEditorTotal").textContent = "Разом " + fmtUSD(usd) + ", " + fmtInt(usd * rates.usdUah) + " ₴ за поточними курсами";
+  $("capEditorTotal").textContent = "Разом " + fmtUSD(usd) + ", " + fmtInt(usd * rate("usdUah")) + " ₴ за поточними курсами";
 }
 
 function updateDateHint() {
@@ -664,8 +679,8 @@ $("capSave").addEventListener("click", async () => {
     date,
     accounts,
     totalUSD: Math.round(totalUSD * 100) / 100,
-    totalUAH: Math.round(totalUSD * rates.usdUah * 100) / 100,
-    rates: { ...rates },
+    totalUAH: Math.round(totalUSD * rate("usdUah") * 100) / 100,
+    rates: effRates(),
     createdAt: prev && prev.createdAt ? prev.createdAt : Date.now(),
     updatedAt: Date.now(),
   };
@@ -776,7 +791,7 @@ function renderIncome() {
     if (incPeriod !== "12m" && incPeriod !== "all" && !incomeYears().includes(incPeriod)) incPeriod = "12m";
     if (incSource && !sourceNames().includes(incSource)) incSource = "";
   }
-  renderChips();
+  renderSuggest();
   renderPeriods();
   renderSourceBtn();
   renderJournal();
@@ -825,7 +840,7 @@ function renderJournal() {
   $("incList").innerHTML = keys.map((k) => {
     const rows = byMonth[k].slice().sort((a, b) => (incomeSortKey(a) < incomeSortKey(b) ? 1 : -1));
     return '<div class="month" data-month="' + k + '">' +
-      '<div class="month-head"><span class="month-name">' + monthName(k) + '</span><span class="month-total">' + amountsHTML(totalsByCurrency(rows)) + "</span></div>" +
+      '<div class="month-head"><span class="month-name">' + monthName(k) + '</span><span class="month-total sens">' + amountsHTML(totalsByCurrency(rows)) + "</span></div>" +
       '<div class="month-rows">' + rows.map(rowHTML).join("") + "</div>" +
     "</div>";
   }).join("");
@@ -854,26 +869,59 @@ function rowHTML(e) {
     '<span class="row-day">' + day + "</span>" +
     '<span class="row-main"><span class="row-src">' + esc(e.source) + "</span>" +
       (e.note ? '<span class="row-note">' + esc(e.note) + "</span>" : "") + "</span>" +
-    '<span class="row-amt">' + fmtAmount(e.amount, e.currency || "UAH") + (e._pending ? PENDING : "") + "</span>" +
+    '<span class="row-amt sens">' + fmtAmount(e.amount, e.currency || "UAH") + (e._pending ? PENDING : "") + "</span>" +
   "</button>";
 }
 
-// «Як минулого разу»: найчастіші джерела з останньою сумою
-function renderChips() {
-  const srcs = sourcesByFrequency();
-  $("incSourceList").innerHTML = srcs.map((s) => '<option value="' + esc(s.name) + '"></option>').join("");
-  const chips = srcs.slice(0, 6);
-  $("incChipsWrap").hidden = chips.length === 0;
-  $("incChips").innerHTML = chips.map((s, i) =>
-    '<button type="button" class="chip" data-chip="' + i + '">' + esc(s.name) +
-    "<span>" + fmtAmount(s.last.amount, s.last.currency || "UAH") + "</span></button>").join("");
-  $("incChips").querySelectorAll("[data-chip]").forEach((b) => b.addEventListener("click", () => {
-    const s = chips[Number(b.dataset.chip)];
-    $("incSource").value = s.name;
-    $("incAmount").value = s.last.amount;
-    $("incCurrency").value = s.last.currency || "UAH";
-    toast("Підставлено як минулого разу — перевір суму");
-  }));
+// ---------- Список джерел під полем ----------
+// Вбудований <datalist> у Brave/Android не показується, тому список свій:
+// на дотик — усі джерела від найчастішого, під час набору — ті, що містять набране
+const SUGGEST_MAX = 8;
+function renderSuggest() {
+  const box = $("incSourceSuggest");
+  const input = $("incSource");
+  const open = document.activeElement === input;
+  const q = input.value.replace(/\s+/g, " ").trim().toLocaleLowerCase("uk-UA");
+  // Сховані в налаштуваннях джерела не пропонуємо
+  let list = sourcesByFrequency().filter((s) => !settings.hiddenSources.includes(s.name));
+  if (q) list = list.filter((s) => s.name.toLocaleLowerCase("uk-UA").includes(q));
+  // Уже вписано саме це джерело — список не потрібен
+  if (list.length === 1 && list[0].name.toLocaleLowerCase("uk-UA") === q) list = [];
+  list = list.slice(0, SUGGEST_MAX);
+  const show = open && list.length > 0;
+  box.hidden = !show;
+  input.setAttribute("aria-expanded", show ? "true" : "false");
+  if (!show) { box.innerHTML = ""; return; }
+  box.innerHTML = list.map((s) =>
+    '<button type="button" class="suggest-item" role="option" data-name="' + esc(s.name) + '" tabindex="-1">' +
+      '<span class="opt-name">' + esc(s.name) + '</span><span class="opt-count">' + s.n + "</span></button>").join("");
+  box.querySelectorAll(".suggest-item").forEach((b) => {
+    // pointerdown без фокуса: поле не втрачає фокус, клавіатура не ховається
+    b.addEventListener("pointerdown", (e) => e.preventDefault());
+    b.addEventListener("click", () => {
+      input.value = b.dataset.name;
+      box.hidden = true;
+      input.setAttribute("aria-expanded", "false");
+      $("incAmount").focus();
+    });
+  });
+}
+{
+  const input = $("incSource");
+  input.addEventListener("focus", () => {
+    renderSuggest();
+    // Поле — під верх екрана, щоб список не ховався під клавіатурою
+    setTimeout(() => {
+      if (document.activeElement !== input || $("incSourceSuggest").hidden) return;
+      const r = input.getBoundingClientRect();
+      if (r.bottom > window.innerHeight * 0.4) window.scrollBy({ top: r.top - 72, behavior: reduceMotion ? "auto" : "smooth" });
+    }, 250);
+  });
+  input.addEventListener("input", renderSuggest);
+  input.addEventListener("blur", () => setTimeout(renderSuggest, 120));
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !$("incSourceSuggest").hidden) { e.stopPropagation(); $("incSourceSuggest").hidden = true; input.setAttribute("aria-expanded", "false"); }
+  });
 }
 
 // ---------- Перехід «Записати / Журнал» ----------
@@ -892,8 +940,9 @@ window.addEventListener("scroll", updateNav, { passive: true });
 window.addEventListener("resize", updateNav);
 
 // ================= НИЖНЯ ПАНЕЛЬ =================
-function openSheet(title, html, opener) {
+function openSheet(title, html, opener, kind = null) {
   sheetSeq++;
+  sheetKind = kind;
   if ($("sheet").hidden) sheetOpener = opener || document.activeElement;
   $("sheetTitle").textContent = title;
   $("sheetBody").innerHTML = html;
@@ -908,6 +957,7 @@ function openSheet(title, html, opener) {
 function closeSheet() {
   if ($("sheet").hidden) return;
   const seq = ++sheetSeq;
+  sheetKind = null;
   $("sheet").classList.remove("open");
   $("sheetScrim").classList.remove("show");
   document.body.classList.remove("no-scroll");
@@ -922,11 +972,10 @@ function closeSheet() {
 $("sheetClose").addEventListener("click", closeSheet);
 $("sheetScrim").addEventListener("click", closeSheet);
 
-// ---------- Налаштування журналу ----------
-$("incSettingsBtn").addEventListener("click", (e) => openSettings(e.currentTarget));
-$("incSourceBtn").addEventListener("click", (e) => openSettings(e.currentTarget));
+// ---------- Джерело журналу ----------
+$("incSourceBtn").addEventListener("click", (e) => openSourceSheet(e.currentTarget));
 
-function openSettings(opener) {
+function openSourceSheet(opener) {
   const srcs = sourcesByFrequency();
   const opt = (value, label, count, editable) =>
     '<div class="opt-row">' +
@@ -936,25 +985,12 @@ function openSettings(opener) {
       (editable ? '<button type="button" class="icon-btn icon-btn-sm opt-edit" data-rename="' + esc(value) + '" aria-label="Перейменувати чи об\'єднати «' + esc(label) + '»">' + ICON.pencil + "</button>" : "") +
     "</div>";
   const html =
-    '<div class="sheet-section">' +
-      '<div class="sheet-label">Джерело</div>' +
-      '<div class="opts" role="radiogroup" aria-label="Джерело">' +
-        opt("", "Усі джерела", incomes.length, false) +
-        srcs.map((s) => opt(s.name, s.name, s.n, true)).join("") +
-      "</div>" +
-      (srcs.length ? '<p class="hint" style="margin-top:8px">Олівець — перейменувати джерело або об\'єднати з іншим.</p>' : "") +
+    '<div class="opts" role="radiogroup" aria-label="Джерело">' +
+      opt("", "Усі джерела", incomes.length, false) +
+      srcs.map((s) => opt(s.name, s.name, s.n, true)).join("") +
     "</div>" +
-    '<div class="sheet-section">' +
-      '<div class="sheet-label">Валюта нового запису</div>' +
-      '<div class="seg" role="radiogroup" aria-label="Валюта нового запису">' +
-        CUR_ORDER.map((c) => '<button type="button" data-cur="' + c + '" role="radio" aria-checked="' + (c === incCurrency) + '"' + (c === incCurrency ? ' class="active"' : "") + ">" + CUR_SHORT[c] + "</button>").join("") +
-      "</div>" +
-    "</div>" +
-    '<div class="sheet-section">' +
-      '<button type="button" class="btn btn-secondary btn-block" id="incExport">' + ICON.download + "Вивантажити всі записи в CSV</button>" +
-      '<p class="hint" style="margin-top:8px">Файл відкривається в Excel чи Google Таблицях.</p>' +
-    "</div>";
-  openSheet("Налаштування журналу", html, opener);
+    (srcs.length ? '<p class="hint" style="margin-top:8px">Олівець — перейменувати джерело або об\'єднати з іншим.</p>' : "");
+  openSheet("Джерело", html, opener);
 
   const body = $("sheetBody");
   body.querySelectorAll("[data-src]").forEach((b) => b.addEventListener("click", () => {
@@ -964,17 +1000,6 @@ function openSettings(opener) {
     closeSheet();
   }));
   body.querySelectorAll("[data-rename]").forEach((b) => b.addEventListener("click", () => openRename(b.dataset.rename)));
-  body.querySelectorAll("[data-cur]").forEach((b) => b.addEventListener("click", () => {
-    incCurrency = b.dataset.cur;
-    savePref("fundIncCurrency", incCurrency);
-    if (!editingIncomeId) $("incCurrency").value = incCurrency;
-    body.querySelectorAll("[data-cur]").forEach((x) => {
-      const on = x === b;
-      x.classList.toggle("active", on);
-      x.setAttribute("aria-checked", on ? "true" : "false");
-    });
-  }));
-  $("incExport").addEventListener("click", exportCSV);
 }
 
 // Перейменувати джерело в усіх його записах; назва іншого джерела — об'єднати з ним
@@ -994,11 +1019,11 @@ function openRename(from) {
   input.focus();
   input.select();
   input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); $("renameSave").click(); } });
-  $("renameBack").addEventListener("click", () => openSettings());
+  $("renameBack").addEventListener("click", () => openSourceSheet());
   $("renameSave").addEventListener("click", async () => {
     const to = canonicalSource(input.value, from);
     if (!to) { toast("Назва не може бути порожньою", true); return; }
-    if (to === from) { openSettings(); return; }
+    if (to === from) { openSourceSheet(); return; }
     const list = incomes.filter((e) => srcName(e) === from);
     const merge = sourceNames().includes(to);
     if (!confirm((merge ? "Об'єднати «" + from + "» з «" + to + "»?" : "Перейменувати «" + from + "» на «" + to + "»?") +
@@ -1017,6 +1042,12 @@ function openRename(from) {
       // Свіжий знімок бази може прийти трохи пізніше — нова назва потрібна вже зараз
       list.forEach((e) => { e.source = to; });
       if (incSource === from) { incSource = to; savePref("fundIncSource", to); }
+      // Сховане джерело лишається схованим і під новою назвою
+      if (settings.hiddenSources.includes(from)) {
+        const h = settings.hiddenSources.filter((x) => x !== from);
+        if (!merge) h.push(to);
+        saveSettings({ hiddenSources: h });
+      }
       if ($("incSource").value.trim() === from) $("incSource").value = to;
       renderIncome();
       closeSheet();
@@ -1040,11 +1071,11 @@ function openRecord(id, opener) {
     when = monthName(incomeMonth(e)) + ", без дня";
   }
   const html =
-    '<div class="rec-amt">' + fmtAmount(e.amount, e.currency || "UAH") + "</div>" +
+    '<div class="rec-amt sens">' + fmtAmount(e.amount, e.currency || "UAH") + "</div>" +
     '<div class="rec-src">' + esc(e.source) + "</div>" +
     '<dl class="rec-meta">' +
       "<div><dt>Дата</dt><dd>" + when + "</dd></div>" +
-      (e.note ? "<div><dt>Нотатка</dt><dd>" + esc(e.note) + "</dd></div>" : "") +
+      (e.note ? '<div><dt>Нотатка</dt><dd class="selectable">' + esc(e.note) + "</dd></div>" : "") +
       (e._pending ? '<div><dt>Хмара</dt><dd class="text-warn">Ще не відправлено — піде, коли буде зв\'язок</dd></div>' : "") +
     "</dl>" +
     '<div class="sheet-actions">' +
@@ -1085,27 +1116,167 @@ async function deleteIncome(id) {
   } catch (err) { toastErr(err); }
 }
 
-// ---------- Вивантаження ----------
-// Усі записи одним CSV (Excel/Таблиці відкривають; ; — роздільник для української локалі)
+// ---------- Вивантаження й завантаження CSV ----------
+// ; — роздільник для української локалі Excel; BOM — щоб кирилиця відкрилась правильно
 function csvCell(v) {
   const t = String(v === undefined || v === null ? "" : v);
   return /[";\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
 }
-function exportCSV() {
-  if (!incomes.length) { toast("Ще немає що вивантажувати", true); return; }
-  const rows = incomes.slice().sort((a, b) => (incomeSortKey(a) < incomeSortKey(b) ? -1 : 1));
-  const head = ["Дата", "Місяць", "Джерело", "Сума", "Валюта", "Нотатка"];
-  const lines = [head.join(";")].concat(rows.map((e) => [
-    e.date || "", incomeMonth(e) || "", e.source || "", String(num(e.amount)).replace(".", ","), e.currency || "UAH", e.note || "",
-  ].map(csvCell).join(";")));
-  const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
+function csvNum(n) { return String(Math.round(num(n) * 100) / 100).replace(".", ","); }
+function downloadCSV(name, rows) {
+  const blob = new Blob(["﻿" + rows.map((r) => r.map(csvCell).join(";")).join("\r\n")], { type: "text/csv;charset=utf-8" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = "dohody_" + todayISO() + ".csv";
+  a.download = name;
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-  toast("Вивантажено: " + rows.length + " " + plural(rows.length, "запис", "записи", "записів"));
+}
+
+function exportIncomeCSV() {
+  if (!incomes.length) { toast("Ще немає записів доходів", true); return; }
+  const list = incomes.slice().sort((a, b) => (incomeSortKey(a) < incomeSortKey(b) ? -1 : 1));
+  downloadCSV("dohody_" + todayISO() + ".csv", [["Дата", "Місяць", "Джерело", "Сума", "Валюта", "Нотатка"]].concat(list.map((e) =>
+    [e.date || "", incomeMonth(e) || "", e.source || "", String(num(e.amount)).replace(".", ","), e.currency || "UAH", e.note || ""])));
+  toast("Вивантажено доходів: " + list.length);
+}
+
+// Стани капіталу: рядок на кожен рахунок, щоб у таблиці можна було фільтрувати
+function exportCapitalCSV() {
+  if (!snapshots.length) { toast("Ще немає збережених станів", true); return; }
+  const rows = [["Дата", "Рахунок", "Сума", "Валюта", "Разом у стані, $", "Разом у стані, ₴"]];
+  snapshots.slice().reverse().forEach((s) => (s.accounts || []).forEach((a) =>
+    rows.push([s.date, a.name, String(num(a.amount)).replace(".", ","), a.currency, csvNum(s.totalUSD), csvNum(s.totalUAH)])));
+  downloadCSV("kapital_" + todayISO() + ".csv", rows);
+  toast("Вивантажено станів: " + snapshots.length);
+}
+
+// Розбір CSV з лапками; роздільник — той, якого найбільше в першому рядку
+function parseCSV(text) {
+  const first = text.split(/\r?\n/, 1)[0] || "";
+  const count = (ch) => first.split(ch).length - 1;
+  const sep = [";", ",", "\t"].sort((a, b) => count(b) - count(a))[0];
+  const rows = [];
+  let row = [], cell = "", q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; }
+      else cell += c;
+    } else if (c === '"') q = true;
+    else if (c === sep) { row.push(cell); cell = ""; }
+    else if (c === "\n" || c === "\r") {
+      if (c === "\r" && text[i + 1] === "\n") i++;
+      row.push(cell); rows.push(row); row = []; cell = "";
+    } else cell += c;
+  }
+  if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+
+// «2026-12-13», «13.12.2026», «13/12/2026» → «2026-12-13»
+function parseDateCell(v) {
+  const t = String(v || "").trim();
+  let m = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(t);
+  if (m) return m[1] + "-" + pad2(m[2]) + "-" + pad2(m[3]);
+  m = /^(\d{1,2})[./](\d{1,2})[./](\d{4})$/.exec(t);
+  if (m) return m[3] + "-" + pad2(m[2]) + "-" + pad2(m[1]);
+  return null;
+}
+function validISO(iso) { const d = isoToDate(iso); return d.getFullYear() === +iso.slice(0, 4) && d.getMonth() + 1 === +iso.slice(5, 7) && d.getDate() === +iso.slice(8, 10); }
+const CUR_ALIASES = { UAH: "UAH", "₴": "UAH", "ГРН": "UAH", USD: "USD", "$": "USD", EUR: "EUR", "€": "EUR", USDT: "USDT" };
+const incomeKey = (e) => (e.date || incomeMonth(e)) + "|" + Math.round(num(e.amount) * 100) + "|" + (e.currency || "UAH") + "|" + srcName(e).toLocaleLowerCase("uk-UA");
+
+function parseImport(text) {
+  const rows = parseCSV(String(text).replace(/^﻿/, ""));
+  if (!rows.length) return { error: "Файл порожній." };
+  const head = rows[0].map((h) => h.trim().toLowerCase());
+  const col = (...names) => head.findIndex((h) => names.includes(h));
+  const iDate = col("дата", "date"), iMonth = col("місяць", "month"), iSrc = col("джерело", "source");
+  const iAmt = col("сума", "amount"), iCur = col("валюта", "currency"), iNote = col("нотатка", "note", "коментар");
+  if (iSrc < 0 || iAmt < 0 || (iDate < 0 && iMonth < 0)) {
+    return { error: "У першому рядку мають бути назви колонок: Дата, Джерело, Сума (Валюта й Нотатка — за бажанням)." };
+  }
+  const existing = new Set(incomes.map(incomeKey));
+  const ok = [], errors = [];
+  let dups = 0, total = 0;
+  rows.slice(1).forEach((r, i) => {
+    if (r.every((c) => !String(c).trim())) return;
+    total++;
+    const line = i + 2;
+    const date = iDate >= 0 ? parseDateCell(r[iDate]) : null;
+    const monthRaw = iMonth >= 0 ? String(r[iMonth] || "").trim() : "";
+    const month = date ? date.slice(0, 7) : (/^\d{4}-\d{2}$/.test(monthRaw) ? monthRaw : null);
+    if (iDate >= 0 && String(r[iDate] || "").trim() && !date) { errors.push("Рядок " + line + ": дата «" + String(r[iDate]).trim() + "» не розпізнана"); return; }
+    if (date && !validISO(date)) { errors.push("Рядок " + line + ": такої дати немає"); return; }
+    if (!month) { errors.push("Рядок " + line + ": немає дати"); return; }
+    if (date && date > todayISO()) { errors.push("Рядок " + line + ": дата ще не настала"); return; }
+    const source = canonicalSource(r[iSrc]);
+    if (!source) { errors.push("Рядок " + line + ": немає джерела"); return; }
+    const amount = parseFloat(String(r[iAmt] || "").replace(/[\s  ₴$€]/g, "").replace(",", "."));
+    if (!Number.isFinite(amount) || amount <= 0) { errors.push("Рядок " + line + ": сума «" + String(r[iAmt] || "").trim() + "» не число"); return; }
+    const curRaw = iCur >= 0 ? String(r[iCur] || "").trim().toUpperCase() : "";
+    const currency = curRaw ? CUR_ALIASES[curRaw] : "UAH";
+    if (!currency) { errors.push("Рядок " + line + ": невідома валюта «" + curRaw + "»"); return; }
+    const e = { month, source, amount: Math.round(amount * 100) / 100, currency, note: iNote >= 0 ? String(r[iNote] || "").trim() : "" };
+    if (date) e.date = date;
+    if (existing.has(incomeKey(e))) { dups++; return; }
+    ok.push(e);
+  });
+  return { total, ok, dups, errors };
+}
+
+$("csvFile").addEventListener("change", async () => {
+  const f = $("csvFile").files[0];
+  $("csvFile").value = "";
+  if (!f) return;
+  let text;
+  try { text = await f.text(); } catch (e) { toast("Не вдалося прочитати файл", true); return; }
+  openImportPreview(parseImport(text));
+});
+
+function openImportPreview(res) {
+  if (res.error) {
+    openSheet("Завантаження з CSV", '<p class="hint">' + esc(res.error) + '</p><div class="actions"><button type="button" class="btn btn-secondary btn-block" id="impBack">Назад</button></div>', null, "import");
+    $("impBack").addEventListener("click", () => openMenuSheet("data"));
+    return;
+  }
+  const n = res.ok.length;
+  const html =
+    '<div class="imp-stats">' +
+      "<div><span>Рядків у файлі</span><b>" + res.total + "</b></div>" +
+      "<div><span>Буде записано</span><b>" + n + "</b></div>" +
+      (res.dups ? "<div><span>Уже є в журналі — пропущу</span><b>" + res.dups + "</b></div>" : "") +
+      (res.errors.length ? '<div><span>З помилками — пропущу</span><b class="text-down">' + res.errors.length + "</b></div>" : "") +
+    "</div>" +
+    (res.errors.length ? '<ul class="imp-errors">' + res.errors.slice(0, 6).map((x) => "<li>" + esc(x) + "</li>").join("") +
+      (res.errors.length > 6 ? "<li>…і ще " + (res.errors.length - 6) + "</li>" : "") + "</ul>" : "") +
+    '<div class="sheet-actions">' +
+      '<button type="button" class="btn btn-secondary" id="impCancel">Скасувати</button>' +
+      '<button type="button" class="btn btn-primary" id="impSave"' + (n ? "" : " disabled") + ">Записати " + n + "</button>" +
+    "</div>";
+  openSheet("Завантаження з CSV", html, null, "import");
+  $("impCancel").addEventListener("click", closeSheet);
+  $("impSave").addEventListener("click", async () => {
+    const btn = $("impSave");
+    btn.disabled = true;
+    btn.textContent = "Запис…";
+    try {
+      let slow = false;
+      const base = Date.now();
+      for (let i = 0; i < n; i += 400) {
+        const batch = writeBatch(db);
+        res.ok.slice(i, i + 400).forEach((e, j) => batch.set(doc(collection(db, "income_logs")), { ...e, createdAt: base + i + j, updatedAt: base }));
+        if ((await commit(batch.commit())) === "slow") slow = true;
+      }
+      closeSheet();
+      toast("Завантажено: " + n + " " + plural(n, "запис", "записи", "записів") + (slow ? OFFLINE_NOTE : ""));
+    } catch (e) {
+      toastErr(e);
+      btn.disabled = false;
+      btn.textContent = "Записати " + n;
+    }
+  });
 }
 
 // ---------- Форма ----------
@@ -1199,12 +1370,220 @@ if ("serviceWorker" in navigator) {
   });
 }
 
-// ================= БІЧНЕ МЕНЮ =================
+// ================= МЕНЮ І НАЛАШТУВАННЯ =================
+const START_LABELS = { last: "Остання вкладка", capital: "Капітал", income: "Доходи" };
+let startTab = loadPref("fundStartTab", "last");
+if (!START_LABELS[startTab]) startTab = "last";
+
+function renderMenuValues() {
+  $("menuGoalVal").textContent = fmtGoal(settings.goalAmount);
+  const own = RATE_DEFS.filter((d) => isManual(d.key)).length;
+  $("menuRatesVal").textContent = own ? "свої: " + own : "USD " + fmtDec(rate("usdUah"), 2) + " ₴";
+  const hidden = settings.hiddenSources.length;
+  $("menuIncomeVal").textContent = "запис у " + CUR_SHORT[incCurrency] + (hidden ? ", сховано " + hidden : "");
+  $("menuDataVal").textContent = "CSV";
+  $("menuStartVal").textContent = startTab === "last" ? "Остання" : START_LABELS[startTab];
+}
+
+function segHTML(name, items, current, label) {
+  return '<div class="seg" role="radiogroup" aria-label="' + label + '">' + items.map(([v, l]) =>
+    '<button type="button" data-' + name + '="' + v + '" role="radio" aria-checked="' + (v === current) + '"' + (v === current ? ' class="active"' : "") + ">" + l + "</button>").join("") + "</div>";
+}
+function wireSeg(name, onPick) {
+  const all = $("sheetBody").querySelectorAll("[data-" + name + "]");
+  all.forEach((b) => b.addEventListener("click", () => {
+    all.forEach((x) => { const on = x === b; x.classList.toggle("active", on); x.setAttribute("aria-checked", on ? "true" : "false"); });
+    onPick(b.getAttribute("data-" + name));
+  }));
+}
+
+function openMenuSheet(kind) {
+  const opener = $("fundMenuTrigger");
+  if (kind === "goal") openGoalSheet(opener);
+  else if (kind === "rates") openRatesSheet(opener);
+  else if (kind === "income") openIncomeSheet(opener);
+  else if (kind === "data") openDataSheet(opener);
+  else if (kind === "start") openStartSheet(opener);
+}
+
+// ---------- Ціль ----------
+function openGoalSheet(opener) {
+  let cur = settings.goalCurrency;
+  const html =
+    '<div class="goal-form">' +
+      '<div class="field-row">' +
+        '<label class="field"><span class="field-label">Сума цілі</span><input type="number" id="gAmount" min="1" step="any" inputmode="decimal" value="' + settings.goalAmount + '" /></label>' +
+        '<div class="field"><span class="field-label">Валюта</span>' + segHTML("gcur", [["USD", "$"], ["UAH", "₴"]], cur, "Валюта цілі") + "</div>" +
+      "</div>" +
+      '<label class="field"><span class="field-label">Сума — у цінах на дату</span><input type="date" id="gStart" value="' + settings.goalStart + '" /></label>' +
+      '<label class="field"><span class="field-label">Інфляція, % на рік</span><input type="number" id="gInfl" min="0" max="50" step="0.1" inputmode="decimal" value="' + Math.round(settings.inflationRate * 10000) / 100 + '" /></label>' +
+      '<p class="hint" style="margin-top:8px" id="gHint"></p>' +
+      '<div class="actions"><button type="button" class="btn btn-primary btn-block" id="gSave">Зберегти ціль</button></div>' +
+    "</div>";
+  openSheet("Ціль", html, opener, "goal");
+  const read = () => ({
+    amount: parseFloat(String($("gAmount").value).replace(",", ".")),
+    start: $("gStart").value,
+    infl: parseFloat(String($("gInfl").value).replace(",", ".")),
+  });
+  // Що вийде сьогодні — одразу під полями
+  const preview = () => {
+    const v = read();
+    const okA = v.amount > 0, okD = /^\d{4}-\d{2}-\d{2}$/.test(v.start) && v.start <= todayISO(), okI = v.infl >= 0 && v.infl <= 50;
+    let t = cur === "USD" ? "Для цілі в $ — інфляція долара: у 2026 приблизно 2,4–3,5%." : "Для цілі в ₴ — інфляція гривні.";
+    if (okA && okD && okI) {
+      const years = Math.max(0, (Date.now() - isoToDate(v.start).getTime()) / (365.25 * 864e5));
+      const today = v.amount * Math.pow(1 + v.infl / 100, years);
+      t = "Сьогодні це " + (cur === "UAH" ? fmtInt(today) + " ₴" : "$" + fmtInt(today)) + ". " + t;
+    }
+    $("gHint").textContent = t;
+  };
+  ["gAmount", "gStart", "gInfl"].forEach((id) => $(id).addEventListener("input", preview));
+  wireSeg("gcur", (v) => { cur = v; preview(); });
+  preview();
+  $("gSave").addEventListener("click", () => {
+    const v = read();
+    if (!(v.amount > 0)) { toast("Вкажи суму цілі", true); return; }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(v.start) || v.start > todayISO()) { toast("Дата — не пізніше сьогодні", true); return; }
+    if (!(v.infl >= 0 && v.infl <= 50)) { toast("Інфляція — від 0 до 50%", true); return; }
+    closeSheet();
+    saveSettings({ goalAmount: Math.round(v.amount * 100) / 100, goalCurrency: cur, goalStart: v.start, inflationRate: v.infl / 100 }, "Ціль збережено");
+  });
+}
+
+// ---------- Курси ----------
+function openRatesSheet(opener) {
+  const html =
+    '<p class="hint">Порожнє поле — курс оновлюється сам. Свій курс діє, доки його не зітреш.</p>' +
+    RATE_DEFS.map((d) =>
+      '<div class="rate-edit">' +
+        '<div class="rate-edit-head"><span class="rate-pair">' + d.label + '<span class="tag" data-tag="' + d.key + '"' + (isManual(d.key) ? "" : " hidden") + ">свій</span></span>" +
+          '<span class="rate-val" data-val="' + d.key + '"></span></div>' +
+        '<div class="rate-edit-auto" data-auto="' + d.key + '"></div>' +
+        '<input type="number" class="input" data-rate="' + d.key + '" min="0" step="any" inputmode="decimal" placeholder="Свій курс" aria-label="Свій курс ' + d.label + '" value="' + (isManual(d.key) ? num(settings.manualRates[d.key]) : "") + '" />' +
+      "</div>").join("") +
+    '<p class="hint" style="margin-top:8px" id="ratesTime"></p>' +
+    '<div class="actions"><button type="button" class="btn btn-primary btn-block" id="ratesSave">Зберегти курси</button></div>';
+  openSheet("Курси", html, opener, "rates");
+  refreshRatesSheet();
+  $("ratesSave").addEventListener("click", () => {
+    const manualRates = {};
+    for (const d of RATE_DEFS) {
+      const raw = String($("sheetBody").querySelector('[data-rate="' + d.key + '"]').value).replace(",", ".").trim();
+      const v = parseFloat(raw);
+      if (raw && !(v > 0)) { toast("Неправильний курс: " + d.label, true); return; }
+      manualRates[d.key] = raw ? v : null;
+    }
+    closeSheet();
+    saveSettings({ manualRates }, "Курси збережено");
+  });
+}
+// Оновлює числа, не чіпаючи того, що вписуєш
+function refreshRatesSheet() {
+  const body = $("sheetBody");
+  RATE_DEFS.forEach((d) => {
+    const v = body.querySelector('[data-val="' + d.key + '"]');
+    if (!v) return;
+    v.textContent = d.fmt(rate(d.key));
+    body.querySelector('[data-auto="' + d.key + '"]').textContent = d.src + ": " + d.fmt(autoRates[d.key]);
+    body.querySelector('[data-tag="' + d.key + '"]').hidden = !isManual(d.key);
+  });
+  const t = $("ratesTime");
+  if (t) t.textContent = ratesUpdatedAt ? "Автоматичні курси оновлено о " + pad2(ratesUpdatedAt.getHours()) + ":" + pad2(ratesUpdatedAt.getMinutes()) : "Автоматичні курси оновлюються…";
+}
+
+// ---------- Доходи ----------
+function openIncomeSheet(opener) {
+  const srcs = sourcesByFrequency();
+  const html =
+    '<div class="sheet-section">' +
+      '<div class="sheet-label">Валюта нового запису</div>' +
+      segHTML("cur", CUR_ORDER.map((c) => [c, CUR_SHORT[c]]), incCurrency, "Валюта нового запису") +
+    "</div>" +
+    '<div class="sheet-section">' +
+      '<div class="sheet-label">Джерела у списку під полем</div>' +
+      (srcs.length ? srcs.map((s) => {
+        const on = !settings.hiddenSources.includes(s.name);
+        return '<label class="src-row' + (on ? "" : " off") + '"><span class="opt-name">' + esc(s.name) + '</span><span class="opt-count">' + s.n + "</span>" +
+          '<input type="checkbox" class="switch" role="switch" data-hide="' + esc(s.name) + '"' + (on ? " checked" : "") + ' aria-label="Пропонувати «' + esc(s.name) + '»" /></label>';
+      }).join("") : '<p class="hint">Джерела з\'являться після першого запису.</p>') +
+      (srcs.length ? '<p class="hint" style="margin-top:8px">Вимкнене джерело не пропонується при записі. Його записи лишаються в журналі.</p>' : "") +
+    "</div>";
+  openSheet("Доходи", html, opener, "income");
+  wireSeg("cur", (c) => {
+    incCurrency = c;
+    savePref("fundIncCurrency", c);
+    if (!editingIncomeId) $("incCurrency").value = c;
+    renderMenuValues();
+  });
+  $("sheetBody").querySelectorAll("[data-hide]").forEach((sw) => sw.addEventListener("change", () => {
+    const name = sw.dataset.hide;
+    const h = settings.hiddenSources.filter((x) => x !== name);
+    if (!sw.checked) h.push(name);
+    sw.closest(".src-row").classList.toggle("off", !sw.checked);
+    saveSettings({ hiddenSources: h });
+  }));
+}
+
+// ---------- Дані ----------
+function openDataSheet(opener) {
+  const html =
+    '<div class="data-actions">' +
+      '<button type="button" class="btn btn-secondary btn-block" id="expIncome">' + ICON.download + "Вивантажити доходи (CSV)</button>" +
+      '<button type="button" class="btn btn-secondary btn-block" id="expCapital">' + ICON.download + "Вивантажити стани капіталу (CSV)</button>" +
+      '<button type="button" class="btn btn-secondary btn-block" id="impIncome">' + ICON.upload + "Завантажити доходи з CSV</button>" +
+    "</div>" +
+    '<p class="hint" style="margin-top:12px">Файли відкриваються в Excel чи Google Таблицях. Для завантаження — колонки як у вивантаженні: ' +
+    "Дата, Джерело, Сума, Валюта, Нотатка. Дата — 2026-12-13 або 13.12.2026. Записи, що вже є в журналі, не задвоюються.</p>";
+  openSheet("Дані", html, opener, "data");
+  $("expIncome").addEventListener("click", exportIncomeCSV);
+  $("expCapital").addEventListener("click", exportCapitalCSV);
+  $("impIncome").addEventListener("click", () => $("csvFile").click());
+}
+
+// ---------- При відкритті ----------
+function openStartSheet(opener) {
+  const html = '<div class="opts" role="radiogroup" aria-label="Вкладка при відкритті">' +
+    Object.entries(START_LABELS).map(([v, l]) =>
+      '<div class="opt-row"><button type="button" class="opt' + (v === startTab ? " active" : "") + '" data-start="' + v + '" role="radio" aria-checked="' + (v === startTab) + '">' +
+      '<span class="opt-name">' + l + '</span><span class="opt-check">' + ICON.check + "</span></button></div>").join("") + "</div>";
+  openSheet("При відкритті", html, opener, "start");
+  $("sheetBody").querySelectorAll("[data-start]").forEach((b) => b.addEventListener("click", () => {
+    startTab = b.dataset.start;
+    savePref("fundStartTab", startTab);
+    renderMenuValues();
+    closeSheet();
+  }));
+}
+
+// ---------- Приховати суми ----------
+// Суми розмиті; дотик відкриває одну на 10 секунд (і не спрацьовує як натискання рядка)
+function applyHideSums(on) {
+  document.body.classList.toggle("hide-sums", on);
+  $("hideSums").checked = on;
+}
+applyHideSums(loadPref("fundHideSums", "") === "1");
+$("hideSums").addEventListener("change", () => {
+  savePref("fundHideSums", $("hideSums").checked ? "1" : "");
+  applyHideSums($("hideSums").checked);
+});
+document.addEventListener("click", (e) => {
+  if (!document.body.classList.contains("hide-sums")) return;
+  const el = e.target.closest && e.target.closest(".sens:not(.shown)");
+  if (!el) return;
+  e.preventDefault();
+  e.stopPropagation();
+  el.classList.add("shown");
+  setTimeout(() => el.classList.remove("shown"), 10000);
+}, true);
+
+// ---------- Бічне меню ----------
 {
   const trigger = $("fundMenuTrigger");
   const menu = $("fundSideMenu");
   const overlay = $("fundMenuOverlay");
   const openMenu = () => {
+    renderMenuValues();
     menu.classList.add("open");
     menu.setAttribute("aria-hidden", "false");
     overlay.classList.add("show");
@@ -1212,18 +1591,22 @@ if ("serviceWorker" in navigator) {
     document.body.classList.add("no-scroll");
     menu.focus({ preventScroll: true });
   };
-  const closeMenu = () => {
+  const closeMenu = (focusTrigger = true) => {
     if (!menu.classList.contains("open")) return;
     menu.classList.remove("open");
     menu.setAttribute("aria-hidden", "true");
     overlay.classList.remove("show");
     trigger.setAttribute("aria-expanded", "false");
     document.body.classList.remove("no-scroll");
-    trigger.focus({ preventScroll: true });
+    if (focusTrigger) trigger.focus({ preventScroll: true });
   };
   trigger.addEventListener("click", () => (menu.classList.contains("open") ? closeMenu() : openMenu()));
-  $("fundCloseMenu").addEventListener("click", closeMenu);
-  overlay.addEventListener("click", closeMenu);
+  $("fundCloseMenu").addEventListener("click", () => closeMenu());
+  overlay.addEventListener("click", () => closeMenu());
+  menu.querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", () => {
+    closeMenu(false);
+    openMenuSheet(b.dataset.open);
+  }));
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     if (!$("sheet").hidden) closeSheet();
@@ -1232,5 +1615,6 @@ if ("serviceWorker" in navigator) {
 }
 
 // ================= СТАРТ =================
-setTab(loadPref("fundTab", "capital"));
+setTab(startTab === "last" ? loadPref("fundTab", "capital") : startTab);
+renderMenuValues();
 onAuthStateChanged(auth, onAuth);

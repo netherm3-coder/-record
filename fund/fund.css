@@ -34,8 +34,8 @@
 
 /* Суми й дати — цифрами однакової ширини, щоб стояли рівно */
 .goal-value, .goal-percent, .goal-remaining, .stat-value, .stat-sub, .acc-amt, .acc-usd, .acc-share,
-.editor-total, .snap-sum, .snap-date, .rate-val, .dep-amt, .dep-date,
-.chip span, .sum-value, .sum-extra, .month-total, .row-day, .row-amt, .rec-amt, .opt-count,
+.editor-total, .snap-sum, .snap-date, .rate-val, .rate-edit-auto, .dep-amt, .dep-date,
+.sum-value, .sum-extra, .month-total, .row-day, .row-amt, .rec-amt, .opt-count,
 .field input[type="number"], .field input[type="date"], .edit-row .row-amount { font-variant-numeric: tabular-nums; }
 
 /* ================= КАПІТАЛ ================= */
@@ -56,11 +56,6 @@
 .stat-value { margin-top: 2px; font-size: 17px; font-weight: 700; overflow-wrap: anywhere; }
 .stat-sub { margin-top: 1px; font-size: 12px; color: var(--text-2); }
 .stat-sub:empty { display: none; }
-
-.infl { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: -2px 2px 10px; font-size: 13px; color: var(--text-2); }
-.infl-editor .field { margin-top: 0; }
-.infl-editor .hint { margin-top: 10px; }
-.infl-editor .btn { min-height: 46px; }
 
 /* Рахунки (як список активів) */
 .accounts { margin: 4px 0 14px; }
@@ -106,12 +101,30 @@
 .snap .icon-btn { color: var(--text-2); }
 .snap .icon-btn.danger { color: var(--down); }
 
-/* Курси — як список ринку */
-.rates { margin: -4px 0 8px; }
+/* Панелі меню: курси, ціль, завантаження */
 .rate-row { display: flex; justify-content: space-between; gap: 12px; padding: 11px 0; }
 .rate-row + .rate-row { border-top: 1px solid var(--line); }
 .rate-pair { font-weight: 600; }
 .rate-val { font-weight: 500; }
+.rate-edit { padding: 10px 0; }
+.rate-edit + .rate-edit { border-top: 1px solid var(--line); }
+.rate-edit-head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.rate-edit-auto { font-size: 13px; color: var(--text-2); }
+.rate-edit .input { margin-top: 8px; height: 44px; }
+.tag { margin-left: 6px; padding: 2px 8px; border-radius: 999px; background: var(--surface-3); font-size: 12px; font-weight: 600; color: var(--text); }
+.goal-form .field-row { margin-top: 12px; }
+.goal-form .seg { height: 46px; align-items: center; }
+.src-row { display: flex; align-items: center; gap: 12px; min-height: 48px; }
+.src-row + .src-row { border-top: 1px solid var(--line); }
+.src-row .opt-name { flex: 1; }
+.src-row.off .opt-name { color: var(--text-2); }
+.data-actions { display: grid; gap: 10px; }
+.imp-stats { margin: 4px 0 8px; }
+.imp-stats div { display: flex; justify-content: space-between; padding: 9px 0; border-top: 1px solid var(--line); }
+.imp-stats div:first-child { border-top: 0; }
+.imp-stats b { font-variant-numeric: tabular-nums; }
+.imp-errors { margin: 6px 0 0; padding-left: 18px; font-size: 13px; color: var(--down); }
+.imp-errors li + li { margin-top: 2px; }
 
 /* Архів */
 .archive > summary { margin: -4px 0; }
@@ -137,33 +150,40 @@
 #incFormCard, #incJournal { scroll-margin-top: 58px; }
 
 /* Форма */
-.inc-form .card-title { margin-bottom: 4px; }
-.chips-wrap { margin-top: 8px; }
-.chips {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  margin: 6px calc(-1 * var(--pad)) 0;
-  padding: 0 var(--pad) 2px;
-}
-.chips::-webkit-scrollbar { display: none; }
-.chip {
-  flex: none;
-  display: inline-flex;
-  align-items: baseline;
-  gap: 8px;
-  height: 36px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 999px;
+.inc-form .card-title { margin-bottom: 0; }
+/* Список джерел під полем */
+.combo { position: relative; }
+.suggest {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 30;
+  max-height: 248px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-m);
   background: var(--surface-2);
-  font-size: 14px;
-  font-weight: 600;
-  white-space: nowrap;
-  line-height: 36px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
 }
-.chip span { color: var(--text-2); font-weight: 500; }
+[data-theme="light"] .suggest { background: var(--bg); box-shadow: 0 10px 24px rgba(18, 18, 20, 0.14); }
+.suggest-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-s);
+  background: transparent;
+  text-align: left;
+  font-size: 15px;
+}
+.suggest-item:active, .suggest-item:hover { background: var(--surface-3); }
+[data-theme="light"] .suggest-item:active, [data-theme="light"] .suggest-item:hover { background: var(--surface); }
 .inc-form .field-row { margin-top: 12px; }
 #incDateHint { margin-top: 8px; color: var(--warn); }
 

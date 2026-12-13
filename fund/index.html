@@ -9,7 +9,6 @@
     <link rel="icon" type="image/svg+xml" href="../assets/icon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="../assets/icon-192.png" />
     <link rel="apple-touch-icon" sizes="1024x1024" href="../assets/icon-1024.png" />
-    <meta name="music-base" content="../sounds/" />
     <script>
       // Тема — до першого малювання, щоб світла не блимала темною
       try {
@@ -50,22 +49,44 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6" /></svg>
         Кімната Рекордів
       </a>
-      <div class="drawer-music">
-        <div class="music-header">
-          <button type="button" id="musicToggle" class="music-play-btn" aria-label="Увімкнути чи вимкнути музику">
-            <span class="btn-fallback">▶</span>
-          </button>
-          <span id="musicLabel" class="music-label">Музика вимк.</span>
-        </div>
-        <select id="musicSelect" class="music-select" aria-label="Трек"><option value="">…</option></select>
-        <div class="music-vol-row">
-          <input type="range" id="musicVolume" class="music-volume" min="0" max="100" value="30" aria-label="Гучність" />
-          <span id="musicVolLabel" class="music-vol-label">30%</span>
-        </div>
+      <div class="drawer-group">
+        <label class="drawer-row">
+          <span class="drawer-row-text">
+            <span class="drawer-row-title">Приховати суми</span>
+            <span class="drawer-row-sub">Розмиті, доки не торкнешся</span>
+          </span>
+          <input type="checkbox" id="hideSums" class="switch" role="switch" />
+        </label>
+      </div>
+      <div class="drawer-group">
+        <button type="button" class="drawer-row" data-open="goal">
+          <span class="drawer-row-title">Ціль</span>
+          <span class="drawer-row-val" id="menuGoalVal"></span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+        </button>
+        <button type="button" class="drawer-row" data-open="rates">
+          <span class="drawer-row-title">Курси</span>
+          <span class="drawer-row-val" id="menuRatesVal"></span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+        </button>
+        <button type="button" class="drawer-row" data-open="income">
+          <span class="drawer-row-title">Доходи</span>
+          <span class="drawer-row-val" id="menuIncomeVal"></span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+        </button>
+        <button type="button" class="drawer-row" data-open="data">
+          <span class="drawer-row-title">Дані</span>
+          <span class="drawer-row-val" id="menuDataVal"></span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+        </button>
+        <button type="button" class="drawer-row" data-open="start">
+          <span class="drawer-row-title">При відкритті</span>
+          <span class="drawer-row-val" id="menuStartVal"></span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+        </button>
       </div>
     </nav>
     <div id="fundMenuOverlay" class="scrim"></div>
-    <audio id="bgMusic" loop preload="auto"></audio>
 
     <main class="page">
       <!-- ГІСТЬ: розділ особистий -->
@@ -92,40 +113,25 @@
             <div class="goal-sub" id="fundGoalSub">у цінах квітня 2025</div>
             <div class="goal-bar" role="presentation"><div class="goal-bar-fill" id="fundBarFill"></div></div>
             <div class="goal-progress">
-              <span class="goal-percent" id="fundPercent">0%</span>
-              <span class="goal-remaining" id="fundRemaining"></span>
+              <span class="goal-percent sens" id="fundPercent">0%</span>
+              <span class="goal-remaining sens" id="fundRemaining"></span>
             </div>
           </div>
 
           <div class="card stats">
             <div class="stat">
               <div class="stat-label">Маю</div>
-              <div class="stat-value" id="capUSD">$0</div>
+              <div class="stat-value sens" id="capUSD">$0</div>
             </div>
             <div class="stat">
               <div class="stat-label">У гривнях</div>
-              <div class="stat-value" id="capUAH">0 ₴</div>
+              <div class="stat-value sens" id="capUAH">0 ₴</div>
             </div>
             <div class="stat">
               <div class="stat-label">Зміна</div>
               <div class="stat-value" id="capDelta">—</div>
               <div class="stat-sub" id="capDeltaRef"></div>
             </div>
-          </div>
-
-          <div class="infl">
-            <span class="infl-text" id="inflText">Інфляція долара 3% на рік</span>
-            <button type="button" class="link-btn" id="inflToggle" aria-expanded="false" aria-controls="inflEditor">Змінити</button>
-          </div>
-          <div id="inflEditor" class="card infl-editor" hidden>
-            <label class="field">
-              <span class="field-label">Інфляція долара, % на рік</span>
-              <span class="inline">
-                <input type="number" id="inflRate" step="0.1" min="0" max="30" inputmode="decimal" />
-                <button type="button" id="inflSave" class="btn btn-secondary">Зберегти</button>
-              </span>
-            </label>
-            <p class="hint">Ціль рахується від 12.04.2025. Фактична інфляція в США у 2026 — приблизно 2,4–3,5% на рік.</p>
           </div>
 
           <!-- ЩО МАЮ ЗАРАЗ -->
@@ -157,19 +163,12 @@
           <!-- ДИНАМІКА КАПІТАЛУ -->
           <div class="card">
             <h2 class="card-title">Скільки мав, $</h2>
-            <div class="chart-box" id="capChartBox" hidden><canvas id="capChart"></canvas></div>
+            <div class="chart-box sens" id="capChartBox" hidden><canvas id="capChart"></canvas></div>
             <p class="hint" id="capChartEmpty">Графік з'явиться після другого збереженого стану.</p>
             <details class="more" id="capHistoryWrap" hidden>
               <summary id="capHistorySummary">Усі стани</summary>
               <div id="capHistory" class="snaps"></div>
             </details>
-          </div>
-
-          <!-- КУРСИ -->
-          <div class="card">
-            <h2 class="card-title">Курси</h2>
-            <div class="rates" id="fundRates"></div>
-            <p class="hint" id="fundRatesTime">Оновлення…</p>
           </div>
 
           <!-- АРХІВ СТАРИХ ВНЕСКІВ -->
@@ -190,10 +189,6 @@
           <!-- ФОРМА -->
           <div class="card inc-form" id="incFormCard">
             <h2 class="card-title" id="incFormTitle">Новий запис</h2>
-            <div class="chips-wrap" id="incChipsWrap" hidden>
-              <div class="hint">Як минулого разу</div>
-              <div class="chips" id="incChips"></div>
-            </div>
 
             <div class="field-row">
               <label class="field">
@@ -212,11 +207,15 @@
             </div>
             <p class="hint" id="incDateHint"></p>
 
-            <label class="field">
-              <span class="field-label">Джерело</span>
-              <input type="text" id="incSource" list="incSourceList" placeholder="Напр. грошове забезпечення" autocomplete="off" enterkeyhint="next" />
-            </label>
-            <datalist id="incSourceList"></datalist>
+            <!-- Свій список джерел: вбудований datalist у Brave/Android не відкривається -->
+            <div class="combo">
+              <label class="field">
+                <span class="field-label">Джерело</span>
+                <input type="text" id="incSource" placeholder="Напр. грошове забезпечення" autocomplete="off" enterkeyhint="next"
+                  role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="incSourceSuggest" />
+              </label>
+              <div class="suggest" id="incSourceSuggest" role="listbox" aria-label="Джерела" hidden></div>
+            </div>
 
             <label class="field">
               <span class="field-label">Сума</span>
@@ -238,9 +237,6 @@
           <section class="journal" id="incJournal" aria-labelledby="incJournalTitle">
             <div class="journal-head">
               <h2 class="section-title" id="incJournalTitle">Журнал</h2>
-              <button type="button" class="icon-btn" id="incSettingsBtn" aria-label="Налаштування журналу">
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></svg>
-              </button>
             </div>
             <div class="pills" id="incPeriods" role="group" aria-label="Період"></div>
             <div class="journal-filter">
@@ -248,8 +244,8 @@
             </div>
             <div class="journal-sum">
               <div class="sum-label" id="incSumLabel">Отримано за останні 12 місяців</div>
-              <div class="sum-value" id="incSumValue">0 ₴</div>
-              <div class="sum-extra" id="incSumExtra"></div>
+              <div class="sum-value sens" id="incSumValue">0 ₴</div>
+              <div class="sum-extra sens" id="incSumExtra"></div>
               <div class="sum-meta" id="incSumMeta"></div>
             </div>
             <div id="incList" class="journal-list"></div>
@@ -272,9 +268,9 @@
       <div class="sheet-body" id="sheetBody"></div>
     </div>
 
+    <input type="file" id="csvFile" accept=".csv,text/csv,text/plain" hidden />
     <div id="fundToast" class="toast" role="status" aria-live="polite"></div>
 
     <script type="module" src="fund.js"></script>
-    <script src="../music.js"></script>
   </body>
 </html>
