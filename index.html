@@ -1,9 +1,20 @@
 <!doctype html>
-<html lang="uk">
+<html lang="uk" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#000000" />
     <title>Кімната Рекордів</title>
+    <script>
+      // Тема — до першого малювання, щоб світла не блимала темною (ключ спільний із Фундаментом)
+      try {
+        if (localStorage.getItem("workoutTheme") === "light") {
+          document.documentElement.setAttribute("data-theme", "light");
+          document.querySelector('meta[name="theme-color"]').setAttribute("content", "#ffffff");
+        }
+      } catch (e) {}
+    </script>
     <link rel="icon" type="image/svg+xml" href="assets/icon.svg" />
     <link
       rel="icon"
@@ -31,229 +42,114 @@
       defer
       src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"
     ></script>
-    <link
-      href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;800&display=swap"
-      rel="stylesheet"
-    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <link rel="manifest" href="manifest.json" />
+    <!-- Порядок важливий:
+         design.css — спільні токени й компоненти (як у Фундаменті);
+         style.css  — стара верстка вкладок (її ж підключають інші модулі, тому не чіпаємо);
+         home.css   — шар головної сторінки: переводить стару верстку на нові токени.
+         Вкладки переходять на нову верстку поетапно; коли перейдуть усі — style.css звідси прибирається. -->
+    <link rel="stylesheet" href="design.css" />
     <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="home.css" />
   </head>
   <body>
-    <div class="container">
-      <div class="header-box">
-        <button id="menuTrigger" class="hamburger" aria-label="Відкрити меню">
-          <span></span><span></span><span></span>
-        </button>
-        <h1 class="main-title">
-          Кімната<span> Рекордів</span>
-          <img
-            src="assets/icons/trophy.svg"
-            class="title-trophy themed-icon"
-            alt=""
-            onerror="this.style.display = 'none'"
-            draggable="false"
-          />
-        </h1>
-        <button id="themeToggle" class="theme-btn" aria-label="Змінити тему">
-          <img
-            id="themeIcon"
-            src="assets/icons/sun.svg"
-            class="theme-icon themed-icon"
-            alt=""
-          />
+    <header class="appbar">
+      <button type="button" id="menuTrigger" class="icon-btn" aria-label="Меню" aria-controls="sideMenu" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+      </button>
+      <h1 class="appbar-title">Кімната Рекордів</h1>
+      <button type="button" id="themeToggle" class="icon-btn" aria-label="Світла тема"></button>
+    </header>
+    <div id="status" class="status" role="status">Підключення…</div>
+
+    <!-- БІЧНЕ МЕНЮ -->
+    <nav id="sideMenu" class="drawer" aria-label="Меню" aria-hidden="true" tabindex="-1">
+      <div class="drawer-head">
+        <span class="drawer-title">Меню</span>
+        <button type="button" id="closeMenu" class="icon-btn" aria-label="Закрити меню">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
         </button>
       </div>
 
-      <nav id="sideMenu" class="side-menu">
-        <div class="side-menu__header">
-          <h3>Навігація</h3>
-          <button
-            id="closeMenu"
-            class="side-menu__close"
-            aria-label="Закрити меню"
-          >
-            <img
-              src="assets/icons/close.svg"
-              class="btn-icon themed-icon"
-              alt=""
-            />
-          </button>
-        </div>
-        <div class="side-menu__content">
-          <button id="adminSecretBtn" class="side-menu__item">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 24 24"
-              width="20"
-              height="20"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              class="btn-icon"
-            >
-              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-              <circle cx="12" cy="12" r="3" />
-            </svg>
-            Архів
-          </button>
-          <a href="fund/index.html" class="side-menu__item side-menu__fund">
-            <img src="assets/money.png" alt="" class="btn-icon" /> Фундамент
-          </a>
-          <a
-            href="shooting_module/index.html"
-            id="shootingBtn"
-            class="side-menu__item"
-            style="display: none"
-          >
-            <img
-              src="assets/gear/rifle_ak.png"
-              alt=""
-              class="btn-icon themed-icon"
-            />
-            Стрільба
-          </a>
-          <a href="vybirkovi/index.html" class="side-menu__item">
-            <img
-              src="assets/icons/calendar.svg"
-              alt=""
-              class="btn-icon themed-icon"
-              onerror="this.remove()"
-            />
-            Вибіркові
-          </a>
-          <a
-            href="cans/index.html"
-            id="cansBtn"
-            class="side-menu__item"
-            style="display: none"
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 24 24"
-              width="20"
-              height="20"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              class="btn-icon"
-            >
-              <path d="M9 2h6l1.5 2.5V20a2 2 0 0 1-2 2h-5a2 2 0 0 1-2-2V4.5z" />
-              <path d="M12.8 9.5l-2 3h2.4l-2 3" />
-            </svg>
-            Банки
-          </a>
+      <!-- Тимчасове місце досягнень і фото, доки не з'явиться постійне -->
+      <div class="drawer-group drawer-group-first">
+        <button type="button" class="drawer-row" data-open-tab="tab-achievements">
+          <svg class="drawer-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="6" /><path d="M8.6 13.9L7 21.5l5-2.8 5 2.8-1.6-7.6" /></svg>
+          <span class="drawer-row-title">Досягнення</span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+        </button>
+        <button type="button" id="drawerPhotos" class="drawer-row" data-open-tab="tab-photos" style="display: none">
+          <svg class="drawer-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
+          <span class="drawer-row-title">Фото прогресу</span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+        </button>
+      </div>
 
-          <a
-            href="visitors/index.html"
-            id="adminVisitorsBtn"
-            class="side-menu__item"
-            style="display: none"
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 24 24"
-              width="20"
-              height="20"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              class="btn-icon"
-            >
-              <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-              <circle cx="9" cy="7" r="4" />
-              <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
-              <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-            </svg>
-            Відвідувачі
-          </a>
-          <button id="exportRecordsBtn" class="side-menu__item">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 24 24"
-              width="20"
-              height="20"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              class="btn-icon"
-            >
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-              <polyline points="7 10 12 15 17 10" />
-              <line x1="12" y1="15" x2="12" y2="3" />
-            </svg>
-            Експорт рекордів
-          </button>
+      <div class="drawer-group">
+        <a href="fund/index.html" class="drawer-row">
+          <svg class="drawer-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h15a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1z" /><path d="M4 7V6a2 2 0 0 1 2-2h10v3" /><path d="M20 11h-4a2 2 0 0 0 0 4h4" /></svg>
+          <span class="drawer-row-title">Фундамент</span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+        </a>
+        <a href="vybirkovi/index.html" class="drawer-row">
+          <svg class="drawer-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2" /><path d="M4 10h16M9 3v4M15 3v4" /></svg>
+          <span class="drawer-row-title">Вибіркові</span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+        </a>
+        <a href="shooting_module/index.html" id="shootingBtn" class="drawer-row" style="display: none">
+          <svg class="drawer-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3.5" /><path d="M12 2v4M12 18v4M2 12h4M18 12h4" /></svg>
+          <span class="drawer-row-title">Стрільба</span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+        </a>
+        <a href="cans/index.html" id="cansBtn" class="drawer-row" style="display: none">
+          <svg class="drawer-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 2h6l1.5 2.5V20a2 2 0 0 1-2 2h-5a2 2 0 0 1-2-2V4.5z" /><path d="M12.8 9.5l-2 3h2.4l-2 3" /></svg>
+          <span class="drawer-row-title">Банки</span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+        </a>
+        <button type="button" id="adminSecretBtn" class="drawer-row" style="display: none">
+          <svg class="drawer-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z" /><circle cx="12" cy="12" r="3" /></svg>
+          <span class="drawer-row-title">Архів</span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+        </button>
+        <a href="visitors/index.html" id="adminVisitorsBtn" class="drawer-row" style="display: none">
+          <svg class="drawer-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 20v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 18.5V20" /><circle cx="10" cy="8" r="3.5" /><path d="M20 20v-1.5a3.5 3.5 0 0 0-2.5-3.35M15.5 4.6a3.5 3.5 0 0 1 0 6.8" /></svg>
+          <span class="drawer-row-title">Відвідувачі</span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+        </a>
+      </div>
 
-          <button id="infoBtn" class="side-menu__item">
-            <img
-              src="assets/icons/info.svg"
-              alt=""
-              class="btn-icon"
-              onerror="
-                if (!this.dataset.retry) {
-                  this.dataset.retry = '1';
-                  this.src = this.src.replace('.svg', '.png');
-                } else {
-                  this.remove();
-                }
-              "
-            />
-            <span class="btn-fallback">💡</span> Як це працює?
-          </button>
-          <button id="installPwaBtn" class="side-menu__item">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 24 24"
-              width="20"
-              height="20"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              class="btn-icon"
-            >
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-              <polyline points="7 10 12 15 17 10" />
-              <line x1="12" y1="15" x2="12" y2="3" />
-            </svg>
-            Встановити додаток
-          </button>
+      <div class="drawer-group">
+        <button type="button" id="exportRecordsBtn" class="drawer-row">
+          <svg class="drawer-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
+          <span class="drawer-row-title">Експорт рекордів</span>
+        </button>
+        <button type="button" id="infoBtn" class="drawer-row">
+          <svg class="drawer-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 7.8v.2" /></svg>
+          <span class="drawer-row-title">Як це працює?</span>
+        </button>
+        <button type="button" id="installPwaBtn" class="drawer-row">
+          <svg class="drawer-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5" /><path d="M12 8v6M9.5 11.5L12 14l2.5-2.5" /></svg>
+          <span class="drawer-row-title">Встановити додаток</span>
+        </button>
+      </div>
 
-          <button id="adminLoginBtn" class="side-menu__item">
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 24 24"
-              width="20"
-              height="20"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              class="btn-icon"
-            >
-              <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
-              <polyline points="10 17 15 12 10 7" />
-              <line x1="15" y1="12" x2="3" y2="12" />
-            </svg>
-            Увійти як адмін
-          </button>
-          <button id="logoutBtn" class="side-menu__item side-menu__logout">
-            <img src="assets/exit.png" alt="" class="btn-icon" /> Вийти
-          </button>
-        </div>
-      </nav>
-      <div id="menuOverlay" class="menu-overlay"></div>
+      <div class="drawer-group">
+        <button type="button" id="adminLoginBtn" class="drawer-row">
+          <svg class="drawer-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M9.5 16l4-4-4-4M13.5 12H4" /></svg>
+          <span class="drawer-row-title">Увійти як адмін</span>
+        </button>
+        <button type="button" id="logoutBtn" class="drawer-row drawer-row-danger" style="display: none">
+          <svg class="drawer-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 16l4-4-4-4M19 12H9" /></svg>
+          <span class="drawer-row-title">Вийти</span>
+        </button>
+      </div>
+    </nav>
+    <div id="menuOverlay" class="scrim"></div>
 
+    <div class="container">
       <!-- form + autocomplete: менеджер паролів браузера пропонує зберегти й сам підставляє -->
       <form id="loginSection" class="card login-card" autocomplete="on" novalidate>
         <div class="section-title login-title">Вхід адміністратора</div>
@@ -270,782 +166,126 @@
         <div id="loginError" class="login-error"></div>
       </form>
 
-      <div id="status" class="status-bar">Підключення...</div>
-
       <!-- === TAB: DASHBOARD === -->
       <div id="tab-dashboard" class="tab-content active">
-        <div class="card experience-card">
-          <div class="experience-title">
-            <img
-              src="assets/icons/fire.svg"
-              class="section-icon themed-icon"
-              alt=""
-            />
-            Тренуюсь вже:
-          </div>
-          <div class="experience-detailed" id="expDetailed">Рахуємо...</div>
-          <div class="experience-total" id="expTotalDays"></div>
-        </div>
+        <!-- Стаж — головне число сторінки, як «Ціль» у Фундаменті -->
+        <section class="hero">
+          <div class="hero-label">Тренуюсь</div>
+          <div class="hero-value tnum" id="expDetailed">…</div>
+          <div class="hero-sub" id="expTotalDays"></div>
+        </section>
 
-        <div class="card status-card" id="sportStatusCard">
-          <div class="status-title">
-            <img
-              src="assets/gear/dogtags.png"
-              class="section-icon themed-icon"
-              alt=""
-            />
-            Спортивний статус (Відносна сила)
-          </div>
-          <div class="status-level" id="statusLevelName">Новачок</div>
-          <div class="status-coef" id="statusCoefValue">Коефіцієнт: 0.0</div>
-          <div class="status-bar-bg">
-            <div class="status-bar-fill" id="statusBarFill"></div>
-          </div>
-          <div class="status-hint" id="statusHint">Завантаження...</div>
-          <div class="status-hint" id="statusBest" style="margin-top: 6px; font-size: 0.78rem; opacity: 0.85"></div>
-        </div>
-
-        <div class="section-title">
-          <img
-            src="assets/icons/trophy.svg"
-            class="section-icon themed-icon"
-            alt=""
-          />
-          Абсолютні рекорди
-        </div>
-        <div id="pedestalContainer" class="pedestal-grid"></div>
-
-        <div class="section-title">
-          <img
-            src="assets/icons/globe.svg"
-            class="section-icon themed-icon"
-            alt=""
-          />
-          Зал Слави
-        </div>
-        <div id="globalStatsContainer" class="stats-grid"></div>
-
-        <div class="sober-section">
-          <div class="section-title">
-            <img
-              src="assets/gear/vest.png"
-              class="section-icon themed-icon"
-              alt=""
-            />
-            Чистий
-          </div>
-          <div class="sober-flex">
-            <div class="stat-card sober-card">
-              <div class="stat-title">
-                <img src="assets/noalcohol.png" alt="" class="sober-icon" /> Без
-                алкоголю
-              </div>
-              <div id="soberAlcohol" class="stat-value sober-value">
-                Рахуємо...
-              </div>
-              <div id="soberAlcoholDays" class="stat-title sober-days"></div>
+        <!-- Спортивний статус (відносна сила за 90 днів) -->
+        <div class="card rank-card" id="sportStatusCard">
+          <div class="rank-top">
+            <div class="rank-cell">
+              <div class="stat-label">Звання</div>
+              <div class="rank-level" id="statusLevelName">—</div>
             </div>
-            <div class="stat-card sober-card">
-              <div class="stat-title">
-                <img src="assets/nosmoking.png" alt="" class="sober-icon" /> Без
-                куріння
-              </div>
-              <div id="soberSmoking" class="stat-value sober-value">
-                Рахуємо...
-              </div>
-              <div id="soberSmokingDays" class="stat-title sober-days"></div>
+            <div class="rank-cell rank-cell-end">
+              <div class="stat-label">Відносна сила</div>
+              <div class="rank-coef tnum" id="statusCoefValue">—</div>
             </div>
+          </div>
+          <div class="goal-bar" role="presentation"><div class="goal-bar-fill" id="statusBarFill"></div></div>
+          <div class="rank-hint" id="statusHint">Завантаження…</div>
+          <div class="rank-hint rank-best" id="statusBest"></div>
+        </div>
+
+        <!-- Абсолютні рекорди -->
+        <div class="sec-head">
+          <h2 class="sec-title">Рекорди</h2>
+          <button type="button" id="pedestalSettingsBtn" class="icon-btn icon-btn-sm" aria-label="Які рекорди показувати" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></svg>
+          </button>
+        </div>
+        <div id="pedestalContainer" class="rec-list"></div>
+
+        <!-- Зал слави — сумарні повтори й кілометри -->
+        <div class="sec-head">
+          <h2 class="sec-title">Зал слави</h2>
+        </div>
+        <div id="globalStatsContainer" class="card fame-grid"></div>
+
+        <!-- Чистий -->
+        <div class="sec-head">
+          <h2 class="sec-title">Чистий</h2>
+        </div>
+        <div class="card fame-grid sober-grid">
+          <div class="fame-cell">
+            <div class="stat-label">Без алкоголю</div>
+            <div class="fame-value tnum" id="soberAlcohol">…</div>
+            <div class="fame-sub tnum" id="soberAlcoholDays"></div>
+          </div>
+          <div class="fame-cell">
+            <div class="stat-label">Без куріння</div>
+            <div class="fame-value tnum" id="soberSmoking">…</div>
+            <div class="fame-sub tnum" id="soberSmokingDays"></div>
           </div>
         </div>
       </div>
 
       <!-- === TAB: HISTORY === -->
       <div id="tab-history" class="tab-content">
-        <div class="card" id="adminPanel">
-          <div class="section-title section-title-flush">
-            <img
-              src="assets/icons/bolt.svg"
-              class="section-icon themed-icon"
-              alt=""
-            />
-            Додати новий рекорд
-          </div>
-
-          <label>Вправа</label>
-          <select id="exSelect" onchange="uiLogic()">
-            <option value="Підтягування">Підтягування</option>
-            <option value="Відтискання">Відтискання</option>
-            <option value="Бруси">Бруси</option>
-            <option value="Біг">Біг (км)</option>
-            <option value="Спринт">Спринт (м)</option>
-            <option value="Човниковий біг">Човниковий біг</option>
-            <option value="custom">Інше...</option>
-          </select>
-
-          <input
-            type="text"
-            id="customEx"
-            list="customExList"
-            placeholder="Напр. Марш-кидок"
-            autocomplete="off"
-          />
-          <datalist id="customExList"></datalist>
-
-          <label>Дата</label>
-          <input type="date" id="workoutDate" />
-          <div class="date-quick">
-            <button type="button" class="date-chip" data-days="0">
-              Сьогодні
-            </button>
-            <button type="button" class="date-chip" data-days="1">Вчора</button>
-            <button type="button" class="date-chip" data-days="2">
-              Позавчора
-            </button>
-          </div>
-
-          <div id="countContainer">
-            <label>Результат (кількість)</label>
-            <input
-              type="number"
-              id="workoutCount"
-              placeholder="0"
-              min="0"
-              oninput="update1RM()"
-            />
-            <label>Додаткова вага (кг, необов'язково)</label>
-            <input
-              type="number"
-              id="addWeight"
-              placeholder="0"
-              min="0"
-              step="0.5"
-              oninput="update1RM()"
-            />
-            <div id="oneRmContainer">
-              <img
-                src="assets/icons/lightbulb.svg"
-                class="themed-icon onerm-icon"
-                alt=""
-              />
-              Теоретичний максимум (1ПМ): <span id="oneRmValue">0</span> кг
-            </div>
-            <label>Час виконання (необов'язково)</label>
-            <div class="time-inputs">
-              <input type="number" id="exMin" placeholder="Хв" min="0" />
-              <input
-                type="number"
-                id="exSec"
-                placeholder="Сек"
-                min="0"
-                max="59"
-              />
-            </div>
-          </div>
-
-          <div id="timeContainer">
-            <label>Відстань (км)</label>
-            <input
-              type="number"
-              id="runDistance"
-              placeholder="0"
-              min="0"
-              step="0.1"
-            />
-            <label>Час (хв:сек)</label>
-            <div class="time-inputs">
-              <input type="number" id="runMin" placeholder="Хв" min="0" />
-              <input
-                type="number"
-                id="runSec"
-                placeholder="Сек"
-                min="0"
-                max="59"
-              />
-            </div>
-          </div>
-
-          <div id="sprintContainer">
-            <label>Дистанція Спринту (метри)</label>
-            <input
-              type="number"
-              id="sprintDistance"
-              placeholder="Напр. 100"
-              min="0"
-            />
-            <label>Час (секунди з мілісекундами)</label>
-            <input
-              type="number"
-              id="sprintSec"
-              placeholder="Напр. 12.5"
-              min="0"
-              step="0.1"
-            />
-          </div>
-
-          <div id="shuttleContainer">
-            <label>Схема (напр. 10×10м, 6×100м)</label>
-            <input type="text" id="shuttleScheme" placeholder="10×10м" />
-            <label style="margin-top: 12px">Час (хв : сек . мс)</label>
-            <div class="shuttle-time-row">
-              <input
-                type="number"
-                id="shuttleMin"
-                placeholder="Хв"
-                min="0"
-                max="60"
-              />
-              <span class="time-sep">:</span>
-              <input
-                type="number"
-                id="shuttleSecVal"
-                placeholder="Сек"
-                min="0"
-                max="59"
-              />
-              <span class="time-sep">.</span>
-              <input
-                type="number"
-                id="shuttleMs"
-                placeholder="Мс"
-                min="0"
-                max="99"
-              />
-            </div>
-            <div id="shuttlePreview" class="shuttle-preview"></div>
-          </div>
-
-          <div id="customResultContainer">
-            <label>Тип результату</label>
-            <div class="res-type-row" id="resTypeRow">
-              <button type="button" class="res-type active" data-rtype="number">
-                Число
-              </button>
-              <button type="button" class="res-type" data-rtype="time">
-                Час
-              </button>
-              <button type="button" class="res-type" data-rtype="dist_time">
-                Дистанція + час
-              </button>
-              <button type="button" class="res-type" data-rtype="text">
-                Текст
-              </button>
-            </div>
-
-            <!-- Число + одиниця:  190 см -->
-            <div class="rt-pane" id="rtNumber">
-              <label>Результат</label>
-              <div class="res-num-row">
-                <input
-                  type="number"
-                  id="customNumVal"
-                  placeholder="190"
-                  step="0.01"
-                />
-                <input
-                  type="text"
-                  id="customNumUnit"
-                  list="unitList"
-                  placeholder="см"
-                />
-              </div>
-            </div>
-
-            <!-- Чистий час:  2:15:50 -->
-            <div class="rt-pane" id="rtTime">
-              <label>Час (год : хв : сек)</label>
-              <div class="time-inputs3">
-                <input
-                  type="number"
-                  id="customH"
-                  placeholder="Год"
-                  min="0"
-                  max="99"
-                />
-                <span class="time-sep">:</span>
-                <input
-                  type="number"
-                  id="customM"
-                  placeholder="Хв"
-                  min="0"
-                  max="59"
-                />
-                <span class="time-sep">:</span>
-                <input
-                  type="number"
-                  id="customS"
-                  placeholder="Сек"
-                  min="0"
-                  max="59"
-                />
-              </div>
-            </div>
-
-            <!-- Дистанція + час:  Марш 30 км -> 2:15:50 -->
-            <div class="rt-pane" id="rtDistTime">
-              <label>Дистанція</label>
-              <div class="res-num-row">
-                <input
-                  type="number"
-                  id="customDist"
-                  placeholder="30"
-                  step="0.01"
-                />
-                <input
-                  type="text"
-                  id="customDistUnit"
-                  list="unitList"
-                  placeholder="км"
-                />
-              </div>
-              <label>Час (год : хв : сек)</label>
-              <div class="time-inputs3">
-                <input
-                  type="number"
-                  id="customDH"
-                  placeholder="Год"
-                  min="0"
-                  max="99"
-                />
-                <span class="time-sep">:</span>
-                <input
-                  type="number"
-                  id="customDM"
-                  placeholder="Хв"
-                  min="0"
-                  max="59"
-                />
-                <span class="time-sep">:</span>
-                <input
-                  type="number"
-                  id="customDS"
-                  placeholder="Сек"
-                  min="0"
-                  max="59"
-                />
-              </div>
-            </div>
-
-            <!-- Довільний текст -->
-            <div class="rt-pane" id="rtText">
-              <label>Результат</label>
-              <input
-                type="text"
-                id="customResultStr"
-                placeholder="Ваш результат"
-              />
-              <label>Час виконання (необов'язково)</label>
-              <div class="time-inputs">
-                <input type="number" id="customMin" placeholder="Хв" min="0" />
-                <input
-                  type="number"
-                  id="customSec"
-                  placeholder="Сек"
-                  min="0"
-                  max="59"
-                />
-              </div>
-            </div>
-
-            <datalist id="unitList">
-              <option value="см"></option>
-              <option value="м"></option>
-              <option value="км"></option>
-              <option value="кг"></option>
-              <option value="разів"></option>
-              <option value="балів"></option>
-              <option value="хв"></option>
-              <option value="сек"></option>
-            </datalist>
-
-            <div id="customPreview" class="shuttle-preview"></div>
-          </div>
-
-          <details class="extra-block">
-            <summary class="extra-summary">
-              Додатково — нотатка, відео, посилання
-            </summary>
-            <div class="extra-body">
-              <div id="noteContainer">
-                <label
-                  ><img
-                    src="assets/icons/note.svg"
-                    class="btn-icon themed-icon"
-                    alt=""
-                  />
-                  Нотатка (самопочуття, погода...)</label
-                >
-                <input
-                  type="text"
-                  id="workoutNote"
-                  placeholder="Напр.: Після наряду"
-                />
-              </div>
-              <div id="videoContainer">
-                <label
-                  ><img
-                    src="assets/icons/video.svg"
-                    class="btn-icon themed-icon"
-                    alt=""
-                  />
-                  Посилання на відео-доказ (необов'язково)</label
-                >
-                <input
-                  type="url"
-                  id="workoutVideoUrl"
-                  placeholder="Напр.: https://youtu.be/..."
-                />
-              </div>
-              <div id="resultUrlContainer">
-                <label
-                  ><img
-                    src="assets/icons/bolt.svg"
-                    class="btn-icon themed-icon"
-                    alt=""
-                  />
-                  Посилання на результат (необов'язково)</label
-                >
-                <input
-                  type="url"
-                  id="workoutResultUrl"
-                  placeholder="Напр.: https://results.com/..."
-                />
-              </div>
-            </div>
-          </details>
-
-          <button id="saveBtn" class="primary-btn">Зберегти рекорд</button>
-          <button id="cancelEditBtn" class="primary-btn btn-outline-danger">
-            <img
-              src="assets/icons/close.svg"
-              class="btn-icon themed-icon"
-              alt=""
-            />
-            Скасувати редагування
-          </button>
-
-          <button id="exportBtn" class="btn-outline-accent">
-            <img
-              src="assets/icons/download.svg"
-              class="btn-icon themed-icon"
-              alt=""
-            />
-            Завантажити резервну копію (CSV)
-          </button>
-        </div>
-
-        <div class="card filter-section">
-          <label>Історія:</label>
-          <div class="filter-row">
-            <select id="filterType" onchange="window.onFilterTypeChange()">
-              <option value="">— Вправа —</option>
-            </select>
-            <select
-              id="filterSub"
-              onchange="window.renderUI()"
-              style="display: none"
-            >
-              <option value="">— Дистанція —</option>
-            </select>
-          </div>
-        </div>
-        <div class="card">
+        <!-- Фільтр: вправи пігулками, дистанції — другим рядом. Графік — лише для вибраної вправи -->
+        <div class="pills ex-pills" id="exPills" role="group" aria-label="Вправа"></div>
+        <div class="sub-pills" id="subPills" role="group" aria-label="Дистанція" hidden></div>
+        <div class="card chart-card" hidden>
           <div class="chart-container">
             <canvas id="progressChart"></canvas>
           </div>
         </div>
-        <div id="timelineContainer" class="timeline-container"></div>
-        <button
-          id="loadMoreBtn"
-          class="primary-btn load-more-btn"
-          onclick="loadMoreWorkouts()"
-        >
-          <img
-            src="assets/icons/chevron-down.svg"
-            class="btn-icon themed-icon"
-            alt=""
-          />
+        <div id="timelineContainer" class="journal-list"></div>
+        <button type="button" id="loadMoreBtn" class="btn btn-secondary btn-block load-more-btn" onclick="loadMoreWorkouts()">
           Завантажити старіші
         </button>
       </div>
 
       <!-- === TAB: WEIGHT === -->
       <div id="tab-weight" class="tab-content">
-        <div class="card" id="weightAdminPanel">
-          <div class="section-title section-title-flush">
-            <img
-              src="assets/icons/scale.svg"
-              class="section-icon themed-icon"
-              alt=""
-            />
-            Тіло та Вага
-          </div>
-          <label>Дата зважування та замірів</label>
-          <input type="date" id="weightDate" />
-          <div class="weight-grid">
-            <div>
-              <label>Вага (кг)</label>
-              <input
-                type="number"
-                id="weightValue"
-                placeholder="0"
-                min="0"
-                step="0.1"
-              />
-            </div>
-            <div>
-              <label>Зріст (см)</label>
-              <input type="number" id="userHeight" placeholder="180" min="0" />
-            </div>
-          </div>
-          <div class="body-measurements">
-            <div class="body-measurements-title">
-              <img
-                src="assets/icons/ruler.svg"
-                class="section-icon themed-icon"
-                alt=""
-              />
-              Заміри тіла (см)
-            </div>
-            <div class="measurements-grid">
-              <div class="meas-field">
-                <label class="meas-label">Шия</label>
-                <input
-                  type="number"
-                  id="mNeck"
-                  placeholder="0"
-                  min="0"
-                  step="0.1"
-                  autocomplete="off"
-                />
-              </div>
-              <div class="meas-field">
-                <label class="meas-label">Плечі</label>
-                <input
-                  type="number"
-                  id="mShoulders"
-                  placeholder="0"
-                  min="0"
-                  step="0.1"
-                  autocomplete="off"
-                />
-              </div>
-              <div class="meas-field">
-                <label class="meas-label">Груди</label>
-                <input
-                  type="number"
-                  id="mChest"
-                  placeholder="0"
-                  min="0"
-                  step="0.1"
-                  autocomplete="off"
-                />
-              </div>
-              <div class="meas-field">
-                <label class="meas-label">Талія</label>
-                <input
-                  type="number"
-                  id="mWaist"
-                  placeholder="0"
-                  min="0"
-                  step="0.1"
-                  autocomplete="off"
-                />
-              </div>
-              <div class="meas-field">
-                <label class="meas-label">Біцепс</label>
-                <input
-                  type="number"
-                  id="mBicep"
-                  placeholder="0"
-                  min="0"
-                  step="0.1"
-                  autocomplete="off"
-                />
-              </div>
-              <div class="meas-field">
-                <label class="meas-label">Стегно</label>
-                <input
-                  type="number"
-                  id="mThigh"
-                  placeholder="0"
-                  min="0"
-                  step="0.1"
-                  autocomplete="off"
-                />
-              </div>
-              <div class="meas-field">
-                <label class="meas-label">Гомілка</label>
-                <input
-                  type="number"
-                  id="mCalf"
-                  placeholder="0"
-                  min="0"
-                  step="0.1"
-                  autocomplete="off"
-                />
-              </div>
-              <div class="meas-field">
-                <label class="meas-label">Передпліччя</label>
-                <input
-                  type="number"
-                  id="mForearm"
-                  placeholder="0"
-                  min="0"
-                  step="0.1"
-                  autocomplete="off"
-                />
-              </div>
-            </div>
-          </div>
-          <div
-            class="body-measurements private-measurements"
-            id="privateMeasurements"
-          >
-            <div class="body-measurements-title private-title">
-              🔒 Приватні заміри
-            </div>
-            <div class="measurements-grid">
-              <div class="meas-field">
-                <label class="meas-label">Довжина (см)</label>
-                <input
-                  type="number"
-                  id="mPenisLength"
-                  placeholder="0"
-                  min="0"
-                  step="0.1"
-                  autocomplete="off"
-                />
-              </div>
-              <div class="meas-field">
-                <label class="meas-label">Обхват (см)</label>
-                <input
-                  type="number"
-                  id="mPenisGirth"
-                  placeholder="0"
-                  min="0"
-                  step="0.1"
-                  autocomplete="off"
-                />
-              </div>
-            </div>
-          </div>
-          <button id="saveWeightBtn" class="primary-btn save-weight-btn">
-            Зберегти дані тіла
-          </button>
+        <section class="hero">
+          <div class="hero-label">Вага</div>
+          <div class="hero-value tnum" id="weightNow">—</div>
+          <div class="hero-sub tnum" id="weightNowSub"></div>
+        </section>
+
+        <div id="bmiContainer" class="card stats3"></div>
+
+        <div class="card chart-card">
+          <div class="chart-container"><canvas id="weightChart"></canvas></div>
         </div>
 
         <div class="card" id="bodyMapCard">
-          <div class="section-title section-title-body-map">
-            <img
-              src="assets/icons/map.svg"
-              class="section-icon themed-icon"
-              alt=""
-            />
-            Карта пропорцій
-          </div>
+          <div class="card-title">Карта пропорцій</div>
           <div class="body-map-wrapper">
-            <svg
-              viewBox="0 0 200 380"
-              xmlns="http://www.w3.org/2000/svg"
-              class="body-map-svg"
-            >
+            <svg viewBox="0 0 200 380" xmlns="http://www.w3.org/2000/svg" class="body-map-svg" aria-hidden="true">
               <path
                 d="M100,10 c12,0 16,8 16,18 c0,12 -6,18 -16,18 c-10,0 -16,-6 -16,-18 c0,-10 4,-18 16,-18 Z"
-                fill="rgba(99, 102, 241, 0.15)"
-                stroke="var(--accent)"
-                stroke-width="2.5"
-                stroke-linejoin="round"
+                class="body-shape"
               />
               <path
                 d="M90,45 C75,45 55,55 45,75 C40,90 30,150 25,185 C23,205 45,205 45,185 C45,150 55,110 65,95 C70,120 75,150 70,190 C65,220 60,280 65,340 C65,360 85,360 85,340 C85,280 95,250 95,230 C97,215 103,215 105,230 C105,250 115,280 115,340 C115,360 135,360 135,340 C140,280 135,220 130,190 C125,150 130,120 135,95 C145,110 155,150 155,185 C155,205 177,205 175,185 C170,150 160,90 155,75 C145,55 125,45 110,45 Z"
-                fill="rgba(99, 102, 241, 0.1)"
-                stroke="var(--accent)"
-                stroke-width="2.5"
-                stroke-linejoin="round"
+                class="body-shape"
               />
             </svg>
             <div id="bodyMarkersContainer" class="body-markers"></div>
           </div>
+          <p class="hint body-map-hint">Останні заміри, см; стрілка — зміна від попередніх.</p>
         </div>
 
-        <div class="card">
-          <div class="chart-container"><canvas id="weightChart"></canvas></div>
-        </div>
-        <div id="bmiContainer"></div>
-        <div class="section-title">
-          <img
-            src="assets/icons/calendar.svg"
-            class="section-icon themed-icon"
-            alt=""
-          />
-          Історія зважувань
-        </div>
-        <div id="weightTimelineContainer" class="timeline-container"></div>
-        <button
-          id="loadMoreWeightBtn"
-          class="primary-btn load-more-btn"
-          onclick="loadMoreWeight()"
-        >
-          <img
-            src="assets/icons/chevron-down.svg"
-            class="btn-icon themed-icon"
-            alt=""
-          />
+        <div id="weightTimelineContainer" class="journal-list"></div>
+        <button type="button" id="loadMoreWeightBtn" class="btn btn-secondary btn-block load-more-btn" onclick="loadMoreWeight()">
           Завантажити старіші
         </button>
       </div>
 
       <!-- === TAB: PHOTOS === -->
       <div id="tab-photos" class="tab-content">
-        <div class="card" id="photoAdminPanel">
-          <div class="section-title section-title-flush">
-            <img
-              src="assets/icons/camera.svg"
-              class="section-icon themed-icon"
-              alt=""
-            />
-            Додати прогрес-фото
-          </div>
-          <label>Дата фото</label>
-          <input type="date" id="photoDate" />
-          <label>Посилання на Google Диск</label>
-          <div class="photo-warning">
-            <img
-              src="assets/icons/warning.svg"
-              class="btn-icon warning-icon-raw"
-              alt=""
-            />
-            Увага: у налаштуваннях доступу фотографії на Диску має бути
-            ввімкнено <b>"Усі, хто має посилання"</b>.
-          </div>
-          <input
-            type="url"
-            id="photoUrl"
-            placeholder="https://drive.google.com/file/d/.../view"
-          />
-          <button id="savePhotoBtn" class="primary-btn">
-            Додати в галерею
-          </button>
+        <div class="sec-head">
+          <h2 class="sec-title">Фото прогресу</h2>
         </div>
-        <div class="section-title">
-          <img
-            src="assets/icons/calendar.svg"
-            class="section-icon themed-icon"
-            alt=""
-          />
-          Візуальний щоденник
-        </div>
-        <div id="photoGalleryContainer" class="photo-grid"></div>
-        <button
-          id="loadMorePhotosBtn"
-          class="primary-btn load-more-btn"
-          onclick="loadMorePhotos()"
-        >
-          <img
-            src="assets/icons/chevron-down.svg"
-            class="btn-icon themed-icon"
-            alt=""
-          />
+        <div id="photoGalleryContainer" class="photo-days"></div>
+        <button type="button" id="loadMorePhotosBtn" class="btn btn-secondary btn-block load-more-btn" onclick="loadMorePhotos()">
           Завантажити старіші
         </button>
       </div>
@@ -1055,176 +295,437 @@
         <div id="achievementsContainer" class="achievements-container"></div>
       </div>
 
-      <!-- === BOTTOM NAV === -->
-      <nav class="bottom-nav">
-        <button class="nav-btn active" data-tab="tab-dashboard">
-          <img
-            src="assets/icons/trophy.svg"
-            class="nav-icon themed-icon"
-            alt=""
-          /><span>Головна</span>
-        </button>
-        <button class="nav-btn" data-tab="tab-history">
-          <img
-            src="assets/icons/bolt.svg"
-            class="nav-icon themed-icon"
-            alt=""
-          /><span>Тренування</span>
-        </button>
-        <button class="nav-btn" data-tab="tab-weight">
-          <img
-            src="assets/icons/scale.svg"
-            class="nav-icon themed-icon"
-            alt=""
-          /><span>Вага</span>
-        </button>
-        <button class="nav-btn" data-tab="tab-achievements">
-          <span class="nav-icon-emoji">🏆</span><span>Досягнення</span>
-        </button>
-        <button class="nav-btn" id="nav-photos" data-tab="tab-photos">
-          <img
-            src="assets/icons/camera.svg"
-            class="nav-icon themed-icon"
-            alt=""
-          /><span>Фото</span>
+      <!-- === НИЖНЯ ПАНЕЛЬ: три вкладки + кнопка «+» (лише власнику) === -->
+      <nav class="bottom-nav" aria-label="Розділи">
+        <div class="nav-tabs">
+          <button type="button" class="nav-btn active" data-tab="tab-dashboard">
+            <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10.5L12 4l8 6.5V20h-5v-5.5h-6V20H4z" /></svg>
+            <span>Головна</span>
+          </button>
+          <button type="button" class="nav-btn" data-tab="tab-history">
+            <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11" /></svg>
+            <span>Тренування</span>
+          </button>
+          <button type="button" class="nav-btn" data-tab="tab-weight">
+            <svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4" /><path d="M8.5 10a5 5 0 0 1 7 0M12 10l1.6-1.6" /></svg>
+            <span>Вага</span>
+          </button>
+        </div>
+        <button type="button" id="addFab" class="add-fab" aria-label="Додати запис" aria-haspopup="menu" aria-expanded="false" aria-controls="addMenu" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
         </button>
       </nav>
 
-      <!-- === MODALS === -->
-      <div id="infoModal" class="modal-overlay">
-        <div class="card modal-content">
-          <div class="modal-header">
-            <div class="section-title">Як це працює?</div>
-            <button id="closeInfoBtn" class="btn-del modal-close-btn">
-              <img
-                src="assets/icons/close.svg"
-                class="btn-icon themed-icon"
-                alt=""
-              />
-            </button>
-          </div>
-          <div class="modal-body info-body">
-            <div class="info-intro">
-              Персональна аналітична система для відстеження спортивних
-              рекордів, тіла, фінансів та особистих досягнень. Працює офлайн,
-              синхронізується через хмару.
-            </div>
-            <h3>Доступ та авторизація</h3>
-            <ul>
-              <li>
-                <b>Гостьовий режим:</b> Будь-хто може переглядати рекорди,
-                графіки, Зал Слави та лічильники тверезості.
-              </li>
-              <li>
-                <b>Адмін-режим:</b> Натисни на заголовок "Кімната Рекордів", щоб
-                відкрити панель входу. Після першого входу дані запам'ятовуються
-                — наступного разу вхід автоматичний.
-              </li>
-              <li>
-                <b>Адмін бачить:</b> форму додавання рекордів, редагування та
-                видалення записів, вкладку "Вага" з картою тіла, галерею фото,
-                панель внесків у Фундаменті.
-              </li>
-            </ul>
-            <h3>Розумні рекорди</h3>
-            <ul>
-              <li>
-                <b>Силовий Індекс:</b> 10 підтягувань з +16 кг оцінюється вище,
-                ніж 15 без ваги. Коронка в історії — за найкращий результат за
-                Індексом, а не за кількістю.
-              </li>
-              <li>
-                <b>1ПМ (формула Еплі):</b> Автоматично розраховує теоретичний
-                максимум на 1 повторення з урахуванням ваги тіла. Повтори понад
-                10 рахуються як 10 — на більшій кількості формула завищує.
-              </li>
-              <li>
-                <b>Спортивний статус:</b> Коефіцієнт відносної сили в
-                підтягуваннях (1ПМ / вага тіла) за найкращим підходом за останні
-                90 днів визначає звання — Рекрут, Атлет, КМС або Еліта. Не
-                тренуєшся — звання падає; рекорд за весь час лишається в
-                «Абсолютних рекордах».
-              </li>
-              <li>
-                <b>Бігові дисципліни:</b> Кожна дистанція (3 км, 5 км, 100 м
-                спринт) — окрема вправа з власним рекордом.
-              </li>
-              <li>
-                <b>Цілі:</b> На П'єдесталі натисни "Задати ціль" — з'явиться
-                прогрес-бар.
-              </li>
-            </ul>
-            <h3>Тіло та здоров'я</h3>
-            <ul>
-              <li>
-                <b>Вага та ІМТ:</b> Зріст запам'ятовується автоматично. ІМТ
-                рахується в реальному часі з категорією.
-              </li>
-              <li>
-                <b>Карта пропорцій:</b> Введи заміри м'язів — додаток намалює
-                силует з мітками.
-              </li>
-              <li>
-                <b>Тверезість:</b> Автоматичні лічильники днів без алкоголю та
-                куріння.
-              </li>
-            </ul>
-            <h3>Фундамент</h3>
-            <ul>
-              <li>
-                <b>Трекер накопичень:</b> Ціль $200,000. Мультивалютні внески
-                (₴, $, €, BTC, USDT).
-              </li>
-              <li><b>Курси:</b> Оновлюються автоматично кожні 90 секунд.</li>
-            </ul>
-            <h3>Фото та бекапи</h3>
-            <ul>
-              <li><b>Галерея:</b> Фото через Google Диск.</li>
-              <li><b>CSV-бекап:</b> У вкладці "Тренування".</li>
-            </ul>
-            <h3>Музика та додаток</h3>
-            <ul>
-              <li>
-                <b>Фоновий плеєр:</b> Вибір треку, гучність, продовжує грати між
-                сторінками.
-              </li>
-              <li>
-                <b>PWA:</b> Можна встановити на головний екран. Працює офлайн.
-              </li>
-            </ul>
-          </div>
-        </div>
+      <!-- === ДОДАВАННЯ: меню кнопки «+» і нижні панелі з формами (лише власнику) === -->
+      <div id="addScrim" class="scrim add-scrim"></div>
+      <div id="addMenu" class="add-menu" role="menu" aria-label="Додати" hidden>
+        <button type="button" class="add-item" role="menuitem" data-add="record">
+          <span class="add-ico add-ico-record">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8v5a4 4 0 0 1-8 0z" /><path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8.5 20h7M10 17h4" /></svg>
+          </span>
+          <span class="add-text">
+            <span class="add-title">Рекорд</span>
+            <span class="add-sub">Результат у дисципліні</span>
+          </span>
+        </button>
+        <button type="button" class="add-item" role="menuitem" data-add="weight">
+          <span class="add-ico add-ico-weight">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4" /><path d="M8.5 10a5 5 0 0 1 7 0M12 10l1.6-1.6" /></svg>
+          </span>
+          <span class="add-text">
+            <span class="add-title">Вага</span>
+            <span class="add-sub">Вага тіла й заміри</span>
+          </span>
+        </button>
+        <button type="button" class="add-item" role="menuitem" data-add="photo">
+          <span class="add-ico add-ico-photo">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
+          </span>
+          <span class="add-text">
+            <span class="add-title">Фото</span>
+            <span class="add-sub">Фото прогресу з Google Диску</span>
+          </span>
+        </button>
       </div>
 
-      <div id="goalModal" class="modal-overlay">
-        <div class="card modal-content modal-content-xs">
-          <div class="modal-header">
-            <div class="section-title" id="goalModalTitle">
-              <img
-                src="assets/icons/target.svg"
-                class="section-icon themed-icon"
-                alt=""
-              />
-              Задати ціль
-            </div>
-            <button id="closeGoalBtn" class="btn-del modal-close-btn">
-              <img
-                src="assets/icons/close.svg"
-                class="btn-icon themed-icon"
-                alt=""
-              />
-            </button>
-          </div>
-          <div class="goal-desc">
-            Введіть бажану кількість. Залиште поле порожнім, щоб повністю
-            видалити ціль.
-          </div>
-          <input type="number" id="goalInput" placeholder="Наприклад: 50" />
-          <button id="saveGoalBtn" class="primary-btn save-goal-btn">
-            Зберегти ціль
+      <div id="sheetScrim" class="scrim sheet-scrim"></div>
+
+      <!-- Рекорд -->
+      <section id="recordSheet" class="sheet sheet-tall" role="dialog" aria-modal="true" aria-labelledby="recordSheetTitle" tabindex="-1" hidden>
+        <div class="sheet-handle"></div>
+        <div class="sheet-head">
+          <h2 class="sheet-title" id="recordSheetTitle">Новий рекорд</h2>
+          <button type="button" class="icon-btn" data-sheet-close aria-label="Закрити">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
           </button>
         </div>
-      </div>
+        <div class="sheet-body">
+          <div id="adminPanel" class="sheet-form">
+            <label for="exSelect">Вправа</label>
+            <select id="exSelect" onchange="uiLogic()">
+              <option value="Підтягування">Підтягування</option>
+              <option value="Відтискання">Відтискання</option>
+              <option value="Бруси">Бруси</option>
+              <option value="Біг">Біг (км)</option>
+              <option value="Спринт">Спринт (м)</option>
+              <option value="Човниковий біг">Човниковий біг</option>
+              <option value="custom">Інше...</option>
+            </select>
+
+            <input type="text" id="customEx" list="customExList" placeholder="Напр. Марш-кидок" autocomplete="off" aria-label="Назва вправи" />
+            <datalist id="customExList"></datalist>
+
+            <label for="workoutDate">Дата</label>
+            <input type="date" id="workoutDate" />
+            <div class="date-quick">
+              <button type="button" class="date-chip" data-days="0">Сьогодні</button>
+              <button type="button" class="date-chip" data-days="1">Вчора</button>
+              <button type="button" class="date-chip" data-days="2">Позавчора</button>
+            </div>
+
+            <div id="countContainer">
+              <label for="workoutCount">Результат (кількість)</label>
+              <input type="number" id="workoutCount" placeholder="0" min="0" inputmode="numeric" oninput="update1RM()" />
+              <label for="addWeight">Додаткова вага, кг (необов'язково)</label>
+              <input type="number" id="addWeight" placeholder="0" min="0" step="0.5" inputmode="decimal" oninput="update1RM()" />
+              <div id="oneRmContainer">
+                Теоретичний максимум (1ПМ): <span id="oneRmValue">0</span> кг
+              </div>
+              <label for="exMin">Час виконання (необов'язково)</label>
+              <div class="time-inputs">
+                <input type="number" id="exMin" placeholder="Хв" min="0" inputmode="numeric" />
+                <input type="number" id="exSec" placeholder="Сек" min="0" max="59" inputmode="numeric" />
+              </div>
+            </div>
+
+            <div id="timeContainer">
+              <label for="runDistance">Відстань (км)</label>
+              <input type="number" id="runDistance" placeholder="0" min="0" step="0.1" inputmode="decimal" />
+              <label for="runMin">Час (хв : сек)</label>
+              <div class="time-inputs">
+                <input type="number" id="runMin" placeholder="Хв" min="0" inputmode="numeric" />
+                <input type="number" id="runSec" placeholder="Сек" min="0" max="59" inputmode="numeric" />
+              </div>
+            </div>
+
+            <div id="sprintContainer">
+              <label for="sprintDistance">Дистанція спринту (метри)</label>
+              <input type="number" id="sprintDistance" placeholder="Напр. 100" min="0" inputmode="numeric" />
+              <label for="sprintSec">Час (секунди з мілісекундами)</label>
+              <input type="number" id="sprintSec" placeholder="Напр. 12.5" min="0" step="0.1" inputmode="decimal" />
+            </div>
+
+            <div id="shuttleContainer">
+              <label for="shuttleScheme">Схема (напр. 10×10м, 6×100м)</label>
+              <input type="text" id="shuttleScheme" placeholder="10×10м" />
+              <label for="shuttleMin">Час (хв : сек . мс)</label>
+              <div class="shuttle-time-row">
+                <input type="number" id="shuttleMin" placeholder="Хв" min="0" max="60" inputmode="numeric" />
+                <span class="time-sep">:</span>
+                <input type="number" id="shuttleSecVal" placeholder="Сек" min="0" max="59" inputmode="numeric" />
+                <span class="time-sep">.</span>
+                <input type="number" id="shuttleMs" placeholder="Мс" min="0" max="99" inputmode="numeric" />
+              </div>
+              <div id="shuttlePreview" class="shuttle-preview"></div>
+            </div>
+
+            <div id="customResultContainer">
+              <label>Тип результату</label>
+              <div class="res-type-row" id="resTypeRow">
+                <button type="button" class="res-type active" data-rtype="number">Число</button>
+                <button type="button" class="res-type" data-rtype="time">Час</button>
+                <button type="button" class="res-type" data-rtype="dist_time">Дистанція + час</button>
+                <button type="button" class="res-type" data-rtype="text">Текст</button>
+              </div>
+
+              <!-- Число + одиниця: 190 см -->
+              <div class="rt-pane" id="rtNumber">
+                <label for="customNumVal">Результат</label>
+                <div class="res-num-row">
+                  <input type="number" id="customNumVal" placeholder="190" step="0.01" inputmode="decimal" />
+                  <input type="text" id="customNumUnit" list="unitList" placeholder="см" aria-label="Одиниця" />
+                </div>
+              </div>
+
+              <!-- Чистий час: 2:15:50 -->
+              <div class="rt-pane" id="rtTime">
+                <label for="customH">Час (год : хв : сек)</label>
+                <div class="time-inputs3">
+                  <input type="number" id="customH" placeholder="Год" min="0" max="99" inputmode="numeric" />
+                  <span class="time-sep">:</span>
+                  <input type="number" id="customM" placeholder="Хв" min="0" max="59" inputmode="numeric" />
+                  <span class="time-sep">:</span>
+                  <input type="number" id="customS" placeholder="Сек" min="0" max="59" inputmode="numeric" />
+                </div>
+              </div>
+
+              <!-- Дистанція + час: марш 30 км → 2:15:50 -->
+              <div class="rt-pane" id="rtDistTime">
+                <label for="customDist">Дистанція</label>
+                <div class="res-num-row">
+                  <input type="number" id="customDist" placeholder="30" step="0.01" inputmode="decimal" />
+                  <input type="text" id="customDistUnit" list="unitList" placeholder="км" aria-label="Одиниця" />
+                </div>
+                <label for="customDH">Час (год : хв : сек)</label>
+                <div class="time-inputs3">
+                  <input type="number" id="customDH" placeholder="Год" min="0" max="99" inputmode="numeric" />
+                  <span class="time-sep">:</span>
+                  <input type="number" id="customDM" placeholder="Хв" min="0" max="59" inputmode="numeric" />
+                  <span class="time-sep">:</span>
+                  <input type="number" id="customDS" placeholder="Сек" min="0" max="59" inputmode="numeric" />
+                </div>
+              </div>
+
+              <!-- Довільний текст -->
+              <div class="rt-pane" id="rtText">
+                <label for="customResultStr">Результат</label>
+                <input type="text" id="customResultStr" placeholder="Ваш результат" />
+                <label for="customMin">Час виконання (необов'язково)</label>
+                <div class="time-inputs">
+                  <input type="number" id="customMin" placeholder="Хв" min="0" inputmode="numeric" />
+                  <input type="number" id="customSec" placeholder="Сек" min="0" max="59" inputmode="numeric" />
+                </div>
+              </div>
+
+              <datalist id="unitList">
+                <option value="см"></option>
+                <option value="м"></option>
+                <option value="км"></option>
+                <option value="кг"></option>
+                <option value="разів"></option>
+                <option value="балів"></option>
+                <option value="хв"></option>
+                <option value="сек"></option>
+              </datalist>
+
+              <div id="customPreview" class="shuttle-preview"></div>
+            </div>
+
+            <details class="more extra-block">
+              <summary>Нотатка, відео, посилання</summary>
+              <div class="extra-body">
+                <div id="noteContainer">
+                  <label for="workoutNote">Нотатка (самопочуття, погода…)</label>
+                  <input type="text" id="workoutNote" placeholder="Напр.: Після наряду" />
+                </div>
+                <div id="videoContainer">
+                  <label for="workoutVideoUrl">Посилання на відео-доказ</label>
+                  <input type="url" id="workoutVideoUrl" placeholder="https://youtu.be/..." />
+                </div>
+                <div id="resultUrlContainer">
+                  <label for="workoutResultUrl">Посилання на результат</label>
+                  <input type="url" id="workoutResultUrl" placeholder="https://results.com/..." />
+                </div>
+              </div>
+            </details>
+          </div>
+        </div>
+        <div class="sheet-foot">
+          <button type="button" id="saveBtn" class="btn btn-primary btn-block">Зберегти рекорд</button>
+          <button type="button" id="cancelEditBtn" class="btn btn-secondary btn-block">Скасувати редагування</button>
+        </div>
+      </section>
+
+      <!-- Вага й заміри -->
+      <section id="weightSheet" class="sheet sheet-tall" role="dialog" aria-modal="true" aria-labelledby="weightSheetTitle" tabindex="-1" hidden>
+        <div class="sheet-handle"></div>
+        <div class="sheet-head">
+          <h2 class="sheet-title" id="weightSheetTitle">Вага й заміри</h2>
+          <button type="button" class="icon-btn" data-sheet-close aria-label="Закрити">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+        </div>
+        <div class="sheet-body">
+          <div id="weightAdminPanel" class="sheet-form">
+            <label for="weightDate">Дата зважування й замірів</label>
+            <input type="date" id="weightDate" />
+            <div class="weight-grid">
+              <div>
+                <label for="weightValue">Вага, кг</label>
+                <input type="number" id="weightValue" placeholder="0" min="0" step="0.1" inputmode="decimal" />
+              </div>
+              <div>
+                <label for="userHeight">Зріст, см</label>
+                <input type="number" id="userHeight" placeholder="180" min="0" inputmode="numeric" />
+              </div>
+            </div>
+            <div class="body-measurements">
+              <div class="body-measurements-title">Заміри тіла, см</div>
+              <div class="measurements-grid">
+                <div class="meas-field">
+                  <label class="meas-label" for="mNeck">Шия</label>
+                  <input type="number" id="mNeck" placeholder="0" min="0" step="0.1" inputmode="decimal" autocomplete="off" />
+                </div>
+                <div class="meas-field">
+                  <label class="meas-label" for="mShoulders">Плечі</label>
+                  <input type="number" id="mShoulders" placeholder="0" min="0" step="0.1" inputmode="decimal" autocomplete="off" />
+                </div>
+                <div class="meas-field">
+                  <label class="meas-label" for="mChest">Груди</label>
+                  <input type="number" id="mChest" placeholder="0" min="0" step="0.1" inputmode="decimal" autocomplete="off" />
+                </div>
+                <div class="meas-field">
+                  <label class="meas-label" for="mWaist">Талія</label>
+                  <input type="number" id="mWaist" placeholder="0" min="0" step="0.1" inputmode="decimal" autocomplete="off" />
+                </div>
+                <div class="meas-field">
+                  <label class="meas-label" for="mBicep">Біцепс</label>
+                  <input type="number" id="mBicep" placeholder="0" min="0" step="0.1" inputmode="decimal" autocomplete="off" />
+                </div>
+                <div class="meas-field">
+                  <label class="meas-label" for="mThigh">Стегно</label>
+                  <input type="number" id="mThigh" placeholder="0" min="0" step="0.1" inputmode="decimal" autocomplete="off" />
+                </div>
+                <div class="meas-field">
+                  <label class="meas-label" for="mCalf">Гомілка</label>
+                  <input type="number" id="mCalf" placeholder="0" min="0" step="0.1" inputmode="decimal" autocomplete="off" />
+                </div>
+                <div class="meas-field">
+                  <label class="meas-label" for="mForearm">Передпліччя</label>
+                  <input type="number" id="mForearm" placeholder="0" min="0" step="0.1" inputmode="decimal" autocomplete="off" />
+                </div>
+              </div>
+            </div>
+            <div class="body-measurements private-measurements" id="privateMeasurements">
+              <div class="body-measurements-title private-title">Приватні заміри</div>
+              <div class="measurements-grid">
+                <div class="meas-field">
+                  <label class="meas-label" for="mPenisLength">Довжина, см</label>
+                  <input type="number" id="mPenisLength" placeholder="0" min="0" step="0.1" inputmode="decimal" autocomplete="off" />
+                </div>
+                <div class="meas-field">
+                  <label class="meas-label" for="mPenisGirth">Обхват, см</label>
+                  <input type="number" id="mPenisGirth" placeholder="0" min="0" step="0.1" inputmode="decimal" autocomplete="off" />
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="sheet-foot">
+          <button type="button" id="saveWeightBtn" class="btn btn-primary btn-block">Зберегти дані тіла</button>
+        </div>
+      </section>
+
+      <!-- Фото прогресу -->
+      <section id="photoSheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="photoSheetTitle" tabindex="-1" hidden>
+        <div class="sheet-handle"></div>
+        <div class="sheet-head">
+          <h2 class="sheet-title" id="photoSheetTitle">Фото прогресу</h2>
+          <button type="button" class="icon-btn" data-sheet-close aria-label="Закрити">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+        </div>
+        <div class="sheet-body">
+          <div id="photoAdminPanel" class="sheet-form">
+            <label for="photoDate">Дата фото</label>
+            <input type="date" id="photoDate" />
+            <label for="photoUrl">Посилання на Google Диск</label>
+            <input type="url" id="photoUrl" placeholder="https://drive.google.com/file/d/.../view" />
+            <p class="photo-warning">На Диску в доступі до фото має бути ввімкнено «Усі, хто має посилання».</p>
+          </div>
+        </div>
+        <div class="sheet-foot">
+          <button type="button" id="savePhotoBtn" class="btn btn-primary btn-block">Додати в галерею</button>
+        </div>
+      </section>
+
+      <!-- === ВІКНА ЛИШЕ В ПАНЕЛЯХ: інструкція, деталі запису, ціль, рекорди на Головній === -->
+      <!-- Як це працює -->
+      <section id="infoModal" class="sheet sheet-tall" role="dialog" aria-modal="true" aria-labelledby="infoSheetTitle" tabindex="-1" hidden>
+        <div class="sheet-handle"></div>
+        <div class="sheet-head">
+          <h2 class="sheet-title" id="infoSheetTitle">Як це працює?</h2>
+          <button type="button" id="closeInfoBtn" class="icon-btn" data-sheet-close aria-label="Закрити">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+        </div>
+        <div class="sheet-body info-body">
+          <p class="info-intro">
+            Персональна система для відстеження спортивних рекордів, тіла, фінансів
+            і особистих досягнень. Працює офлайн, синхронізується через хмару.
+          </p>
+          <h3>Доступ</h3>
+          <ul>
+            <li><b>Гість</b> бачить рекорди, графіки, Зал слави й лічильники тверезості.</li>
+            <li><b>Власник</b> входить через меню → «Увійти як адмін». Пароль пам'ятає менеджер паролів браузера — наступного разу вхід автоматичний.</li>
+            <li><b>Власник бачить</b> кнопку «+» внизу (рекорд, вага, фото), редагування й видалення записів, карту тіла, фото й приватні розділи в меню.</li>
+          </ul>
+          <h3>Рекорди</h3>
+          <ul>
+            <li><b>Силовий індекс:</b> 10 підтягувань з +16 кг оцінюється вище, ніж 15 без ваги. Позначка «рекорд» у журналі — за найкращий результат за індексом, а не за кількістю.</li>
+            <li><b>1ПМ (формула Еплі):</b> теоретичний максимум на одне повторення з урахуванням ваги тіла. Повтори понад 10 рахуються як 10 — далі формула завищує.</li>
+            <li><b>Звання:</b> коефіцієнт відносної сили в підтягуваннях (1ПМ / вага тіла) за найкращим підходом за 90 днів — Рекрут, Атлет, КМС або Еліта. Не тренуєшся — звання падає; рекорд за весь час лишається в «Рекордах».</li>
+            <li><b>Біг:</b> кожна дистанція (3 км, 5 км, 100 м) — окрема вправа з власним рекордом.</li>
+            <li><b>Цілі:</b> у рекорді на Головній — «Задати ціль», з'явиться смуга прогресу.</li>
+            <li><b>Журнал:</b> дотик до запису — деталі, зміна від попереднього, посилання.</li>
+          </ul>
+          <h3>Тіло</h3>
+          <ul>
+            <li><b>Вага й ІМТ:</b> зріст запам'ятовується, ІМТ рахується з категорією.</li>
+            <li><b>Карта пропорцій:</b> останні заміри на силуеті зі зміною від попередніх.</li>
+            <li><b>Тверезість:</b> лічильники днів без алкоголю й куріння.</li>
+          </ul>
+          <h3>Інше</h3>
+          <ul>
+            <li><b>Досягнення й фото</b> — у меню.</li>
+            <li><b>Бекап:</b> меню → «Експорт рекордів» (CSV або PDF).</li>
+            <li><b>Фундамент:</b> капітал до цілі й журнал доходів — у меню.</li>
+            <li><b>Додаток:</b> можна встановити на головний екран, працює офлайн.</li>
+          </ul>
+        </div>
+      </section>
+
+      <!-- Деталі запису журналу (рекорд або зважування) -->
+      <section id="entrySheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="entrySheetTitle" tabindex="-1" hidden>
+        <div class="sheet-handle"></div>
+        <div class="sheet-head">
+          <h2 class="sheet-title" id="entrySheetTitle">Запис</h2>
+          <button type="button" class="icon-btn" data-sheet-close aria-label="Закрити">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+        </div>
+        <div class="sheet-body" id="entrySheetBody"></div>
+        <div class="sheet-foot sheet-actions-2" id="entrySheetFoot" hidden></div>
+      </section>
+
+      <!-- Ціль для рекорду -->
+      <section id="goalSheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="goalModalTitle" tabindex="-1" hidden>
+        <div class="sheet-handle"></div>
+        <div class="sheet-head">
+          <h2 class="sheet-title" id="goalModalTitle">Ціль</h2>
+          <button type="button" id="closeGoalBtn" class="icon-btn" data-sheet-close aria-label="Закрити">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+        </div>
+        <div class="sheet-body">
+          <div class="sheet-form">
+            <label for="goalInput" id="goalInputLabel">Бажаний результат</label>
+            <input type="number" id="goalInput" placeholder="Наприклад: 50" inputmode="decimal" />
+            <p class="hint goal-hint">Порожнє поле — ціль видаляється.</p>
+          </div>
+        </div>
+        <div class="sheet-foot">
+          <button type="button" id="saveGoalBtn" class="btn btn-primary btn-block">Зберегти ціль</button>
+        </div>
+      </section>
+
+      <!-- Які рекорди показувати на Головній (бачать усі) -->
+      <section id="pedestalSheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="pedestalSheetTitle" tabindex="-1" hidden>
+        <div class="sheet-handle"></div>
+        <div class="sheet-head">
+          <h2 class="sheet-title" id="pedestalSheetTitle">Рекорди на Головній</h2>
+          <button type="button" class="icon-btn" data-sheet-close aria-label="Закрити">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+        </div>
+        <div class="sheet-body">
+          <p class="hint">Що показувати всім відвідувачам.</p>
+          <div id="pedestalSheetList" class="toggle-list"></div>
+        </div>
+        <div class="sheet-foot">
+          <button type="button" id="pedestalRecalcBtn" class="btn btn-secondary btn-block">Перерахувати з усієї історії</button>
+        </div>
+      </section>
     </div>
     <script type="module" src="app.js"></script>
     <script defer src="achievements.js"></script>

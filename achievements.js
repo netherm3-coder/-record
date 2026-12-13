@@ -613,6 +613,66 @@ window.computeAchievements = (workouts) => {
   });
 };
 
+// ================================================================
+//  ІКОНКИ ДОСЯГНЕНЬ — власний лінійний набір (24×24, колір — від категорії)
+//  Ключ — назва групи рівнів (TIER_GROUPS) або id досягнення.
+// ================================================================
+const ACH_ICON = {
+  // Групи рівнів
+  pullups: '<path d="M4 4h16"/><path d="M12 20V8.5M7.5 13L12 8.5l4.5 4.5"/>',
+  bench: '<path d="M2.5 10v4M5.5 7.5v9M18.5 7.5v9M21.5 10v4M5.5 12h13"/>',
+  sober: '<path d="M12 21v-8"/><path d="M12 13c0-4.2 3-7 8-7 0 5-3 7.8-8 7z"/><path d="M12 15.5c0-3.2-2.2-5.5-6.5-5.5 0 3.6 2.5 5.6 6.5 5.5z"/>',
+  volume: '<path d="M12 3l8.5 4.5L12 12 3.5 7.5z"/><path d="M3.5 12L12 16.5 20.5 12M3.5 16.5L12 21l8.5-4.5"/>',
+  streak: '<path d="M12 3c.6 3.6 5 5.4 5 10.2A5 5 0 0 1 7 13.2c0-2.2 1-3.9 2.5-5 .2 1.6 1 2.7 2.1 3.1C11 8.6 11.4 5.6 12 3z"/>',
+  arch_day: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4M9 15l2 2 4-4"/>',
+  arch_burst: '<path d="M13 2.5L5 13.5h6.2L10 21.5l8-11h-6.2z"/>',
+  arch_plus: '<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>',
+  run1km: '<circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 2M10 2.5h4M18.3 6.2l1.4-1.4"/>',
+  ammo: '<path d="M9 21v-9.5C9 8 10.2 5.2 12 3.5c1.8 1.7 3 4.5 3 8V21z"/><path d="M9 16.5h6"/>',
+  cans: '<path d="M8 3h8l1 2.5V20a1.5 1.5 0 0 1-1.5 1.5h-7A1.5 1.5 0 0 1 7 20V5.5z"/><path d="M7 7.5h10M7 17.5h10"/>',
+  cans_ltd: '<path d="M6.5 4h11L21 9l-9 11L3 9z"/><path d="M3 9h18M9.5 4L8 9l4 11 4-11-1.5-5"/>',
+  // Окремі
+  strength_master: '<path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H5a3 3 0 0 0 3 4M16 6h3a3 3 0 0 1-3 4M12 13v4M8.5 20h7M10 17h4"/>',
+  month_titan: '<path d="M3.5 8l4.5 4.2L12 5l4 7.2L20.5 8 18.8 19H5.2z"/>',
+  sprinter: '<path d="M3 6l7.5 6L3 18z"/><path d="M12.5 6l7.5 6-7.5 6z"/>',
+  lightning: '<path d="M3 8.5h11.5a3 3 0 1 0-3-3"/><path d="M3 12.5h15.5a3 3 0 1 1-3 3"/><path d="M3 16.5h7"/>',
+  marathoner: '<path d="M5.5 21V3.5"/><path d="M5.5 4.5h12l-2.2 4 2.2 4h-12"/>',
+  iron_lungs: '<path d="M12 3.5v8M12 11.5l-2.5 2M12 11.5l2.5 2"/><path d="M9.5 7C6.3 7 4 10.8 4 15.5 4 18.3 5.4 20 7.4 20c1.6 0 2.6-1 2.6-2.6V11"/><path d="M14.5 7C17.7 7 20 10.8 20 15.5c0 2.8-1.4 4.5-3.4 4.5-1.6 0-2.6-1-2.6-2.6V11"/>',
+  historian: '<path d="M3.8 12a8.2 8.2 0 1 0 2.4-5.8"/><path d="M3.5 3.5v4h4M12 8v4.2l3 1.8"/>',
+  comeback: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+  diversity: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><circle cx="16.5" cy="7.5" r="3.5"/><path d="M4.5 20l3-5.2 3 5.2z"/><rect x="13" y="13" width="7" height="7" rx="3.5"/>',
+  improvement: '<path d="M3.5 17l5.5-5.5 4 4 7.5-7.5"/><path d="M15 8h5.5v5.5"/>',
+  win_streak: '<circle cx="12" cy="14.5" r="5.5"/><path d="M8.8 10L6.5 3.5h3.8L12 7.5l1.7-4h3.8L15.2 10"/><path d="M10 14.5l1.5 1.5 2.5-3"/>',
+  perfectionist: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.8"/><circle cx="12" cy="12" r="1.2"/>',
+  archive_mythic_s: '<path d="M12 20s-7.5-4.6-7.5-10.1A4.2 4.2 0 0 1 12 7.6a4.2 4.2 0 0 1 7.5 2.3C19.5 15.4 12 20 12 20z"/>',
+  archive_savor: '<path d="M7 3h10v4a5 5 0 0 1-10 0z"/><path d="M12 12v8.5M8 21h8"/>',
+  persistent: '<path d="M12 3l7.5 3v5.5c0 4.6-3.2 8.3-7.5 9.5-4.3-1.2-7.5-4.9-7.5-9.5V6z"/><path d="M12 8.3l1.2 2.5 2.7.4-2 1.9.5 2.7L12 14.5l-2.4 1.3.5-2.7-2-1.9 2.7-.4z"/>',
+  odyssey: '<path d="M9 4L3.5 6.3v13.5L9 17.5l6 2.5 5.5-2.3V4.2L15 6.5z"/><path d="M9 4v13.5M15 6.5V20"/>',
+  run3k_1100: '<path d="M5 10.5l7-5 7 5"/><path d="M5 15l7-5 7 5"/><path d="M5 19.5l7-5 7 5"/>',
+  polyglot: '<path d="M10 4.5a2 2 0 1 1 4 0V6h4.5v4.5H17a2 2 0 1 0 0 4h1.5V19h-4.5v-1.5a2 2 0 1 0-4 0V19H5.5v-4.5H7a2 2 0 1 0 0-4H5.5V6H10z"/>',
+  night_shift: '<path d="M20 14.6A8 8 0 1 1 9.4 4a6.4 6.4 0 0 0 10.6 10.6z"/>',
+  arsenal: '<path d="M4 20L18 6M14 4.5h5.5V10"/><path d="M20 20L6 6M4.5 10V4.5H10"/>',
+  smoke_bolt: '<path d="M7 18.5a4 4 0 0 1-.3-8A5.3 5.3 0 0 1 16.8 9a3.8 3.8 0 0 1 .2 7.5"/><path d="M7 18.5h10"/>',
+  calibrated: '<path d="M4 20L20 4"/><path d="M7.5 16.5l2 2M10.5 13.5l1.5 1.5M13.5 10.5l2 2M16.5 7.5l1.5 1.5"/>',
+  cans_importer: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.6 5.6 3.6 9s-1.1 6.4-3.6 9c-2.5-2.6-3.6-5.6-3.6-9S9.5 5.6 12 3z"/>',
+  cans_zone: '<path d="M12 3.5L21.5 20h-19z"/><path d="M12 10v4.5M12 17.2v.3"/>',
+  cans_taster: '<path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z"/>',
+  cans_trader: '<path d="M4 8h13M14 5l3 3-3 3"/><path d="M20 16H7M10 13l-3 3 3 3"/>',
+  _default: '<circle cx="12" cy="9" r="6"/><path d="M8.6 13.9L7 21.5l5-2.8 5 2.8-1.6-7.6"/>',
+};
+
+function achIconKey(a) {
+  return (TIER_OF[a.id] && TIER_OF[a.id].group) || a.id;
+}
+// state: "off" — ще не отримано, "on" — отримано, "max" — усі рівні
+function achBadge(a, state, extraCls) {
+  const inner = ACH_ICON[achIconKey(a)] || ACH_ICON._default;
+  return '<span class="ab-badge cat-' + a.category + " " + state + (extraCls ? " " + extraCls : "") + '">' +
+    '<svg viewBox="0 0 24 24" aria-hidden="true">' + inner + "</svg></span>";
+}
+
+const _achFmt = (n) => Number(n).toLocaleString("uk-UA");
+
 window.renderAchievementsTab = () => {
   const container = document.getElementById("achievementsContainer");
   if (!container) return;
@@ -620,11 +680,10 @@ window.renderAchievementsTab = () => {
   // Рахуємо з усієї історії; поки вона вантажиться — не показуємо неповні цифри
   if (!window.allWorkoutsFull) {
     if (window.listenToAllWorkouts) window.listenToAllWorkouts();
-    container.innerHTML = '<div class="empty-state">Рахую досягнення…</div>';
+    container.innerHTML = '<div class="empty">Рахую досягнення…</div>';
     return;
   }
-  const workouts = window.allWorkoutsFull;
-  const achievements = window.computeAchievements(workouts);
+  const achievements = window.computeAchievements(window.allWorkoutsFull);
   const unlockedCount = achievements.filter((a) => a.isUnlocked).length;
   const totalReward = achievements.filter((a) => a.isUnlocked).reduce((s, a) => s + a.reward, 0);
   const maxReward = achievements.reduce((s, a) => s + a.reward, 0);
@@ -632,116 +691,142 @@ window.renderAchievementsTab = () => {
   const cats = Object.keys(CATEGORIES).filter((k) => window.__isAdmin || !PRIVATE_CATEGORIES.includes(k));
   let filter = container.dataset.filter || "all";
   if (!cats.includes(filter)) filter = "all";
-  let list = filter === "all" ? achievements : achievements.filter((a) => a.category === filter);
+  const list = filter === "all" ? achievements : achievements.filter((a) => a.category === filter);
 
-  // --- Групуємо рівні в одну картку ---
   const byId = {};
   achievements.forEach((a) => { byId[a.id] = a; });
 
-  const cards = [];       // { sortKey, unlocked, html }
+  // Комірки: група рівнів — одна комірка; решта — по одній
+  const cells = [];
+  const details = {};
   const doneGroups = {};
-
   list.forEach((a) => {
     if (a.tier) {
       const g = a.tier.group;
       if (doneGroups[g]) return;
       doneGroups[g] = true;
-
-      const ids = TIER_GROUPS[g].ids.filter((id) => byId[id]);
-      const steps = ids.map((id) => byId[id]);
-      const unlockedSteps = steps.filter((x) => x.isUnlocked);
-      const level = unlockedSteps.length;
+      const steps = TIER_GROUPS[g].ids.map((id) => byId[id]).filter(Boolean);
+      const level = steps.filter((x) => x.isUnlocked).length;
       const next = steps[level] || null;
-      const earned = unlockedSteps.reduce((s, x) => s + x.reward, 0);
-      const maxG = steps.reduce((s, x) => s + x.reward, 0);
       const shown = level > 0 ? steps[level - 1] : steps[0];
-      const pct = next ? Math.round(next.progress * 100) : 100;
       const isMax = level === steps.length;
-
-      const dots = steps.map((x, i) =>
-        '<span class="ach-pip' + (i < level ? " on" : "") + '"></span>').join("");
-
-      cards.push({
+      const key = "g:" + g;
+      details[key] = { kind: "tier", group: g, steps, level, next, shown, isMax };
+      cells.push({
+        key,
         unlocked: level > 0,
         sortKey: level > 0 ? -level : 1 - (next ? next.progress : 0),
-        html:
-          '<div class="ach-card ach-tier ' + (level > 0 ? "unlocked" : "locked") + (isMax ? " ach-max" : "") + '">' +
-            '<div class="ach-tier-badge">' + (level > 0 ? ROMAN[level - 1] : "—") + '</div>' +
-            '<div class="ach-icon' + (level > 0 ? "" : " ach-locked-icon") + '">' + (level > 0 ? shown.icon : "🔒") + '</div>' +
-            '<div class="ach-name">' + shown.name + '</div>' +
-            '<div class="ach-desc">' + (next ? next.description : shown.description) + '</div>' +
-            '<div class="ach-pips">' + dots + '</div>' +
-            (next
-              ? '<div class="ach-progress">' +
-                  '<div class="ach-progress-bar"><div class="ach-progress-fill" style="width:' + pct + '%"></div></div>' +
-                  '<div class="ach-progress-text">' + pct + '% до ' + ROMAN[level] + '</div>' +
-                '</div>'
-              : '<div class="ach-status">✓ Максимум</div>') +
-            '<div class="ach-reward' + (level > 0 ? "" : " locked-reward") + '">' + earned + ' / ' + maxG + ' очок</div>' +
-          '</div>',
+        badge: achBadge(shown, isMax ? "max" : level > 0 ? "on" : "off"),
+        name: shown.name,
+        meta: isMax ? "усі рівні" : (level > 0 ? ROMAN[level - 1] + " з " + ROMAN[steps.length - 1] : Math.round((next ? next.progress : 0) * 100) + "%"),
+        pips: steps.map((x, i) => '<i class="' + (i < level ? "on" : "") + '"></i>').join(""),
       });
       return;
     }
-
-    // --- Звичайна картка ---
-    if (a.isUnlocked) {
-      cards.push({
-        unlocked: true,
-        sortKey: -100,
-        html:
-          '<div class="ach-card unlocked">' +
-            '<div class="ach-icon">' + a.icon + '</div>' +
-            '<div class="ach-name">' + a.name + '</div>' +
-            '<div class="ach-desc">' + a.description + '</div>' +
-            '<div class="ach-status">✓ Розблоковано</div>' +
-            '<div class="ach-reward">+' + a.reward + ' очок</div>' +
-          '</div>',
-      });
-    } else {
-      const pct = Math.round(a.progress * 100);
-      cards.push({
-        unlocked: false,
-        sortKey: 1 - a.progress,
-        html:
-          '<div class="ach-card locked">' +
-            '<div class="ach-icon ach-locked-icon">🔒</div>' +
-            '<div class="ach-name">' + a.name + '</div>' +
-            '<div class="ach-desc">' + a.description + '</div>' +
-            '<div class="ach-progress">' +
-              '<div class="ach-progress-bar"><div class="ach-progress-fill" style="width:' + pct + '%"></div></div>' +
-              '<div class="ach-progress-text">' + pct + '%</div>' +
-            '</div>' +
-            '<div class="ach-reward locked-reward">+' + a.reward + ' очок</div>' +
-          '</div>',
-      });
-    }
-  });
-
-  // Розблоковані — зверху; далі за близькістю до отримання
-  cards.sort((x, y) => (y.unlocked - x.unlocked) || (x.sortKey - y.sortKey));
-
-  const filterBtns = cats.map((k) =>
-    '<button class="ach-filter-btn ' + (k === filter ? "active" : "") + '" data-filter="' + k + '">' + CATEGORIES[k] + "</button>"
-  ).join("");
-
-  container.innerHTML =
-    '<div class="ach-header">' +
-      '<div class="ach-stats-row">' +
-        '<div class="ach-stat-item"><div class="ach-stat-num">' + unlockedCount + "/" + achievements.length + '</div><div class="ach-stat-lbl">розблоковано</div></div>' +
-        '<div class="ach-stat-item"><div class="ach-stat-num">' + totalReward + '</div><div class="ach-stat-lbl">очок з ' + maxReward + '</div></div>' +
-      '</div>' +
-      '<div class="ach-overall-bar"><div class="ach-overall-fill" style="width:' + (unlockedCount / achievements.length * 100) + '%"></div></div>' +
-    '</div>' +
-    '<div class="ach-filters">' + filterBtns + '</div>' +
-    '<div class="ach-grid">' + cards.map((c) => c.html).join("") + '</div>';
-
-  container.querySelectorAll(".ach-filter-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      container.dataset.filter = btn.dataset.filter;
-      window.renderAchievementsTab();
+    const key = a.id;
+    details[key] = { kind: "one", a };
+    cells.push({
+      key,
+      unlocked: a.isUnlocked,
+      sortKey: a.isUnlocked ? -100 : 1 - a.progress,
+      badge: achBadge(a, a.isUnlocked ? "on" : "off"),
+      name: a.name,
+      meta: a.isUnlocked ? "+" + a.reward + " очок" : Math.round(a.progress * 100) + "%",
+      pips: "",
     });
   });
+
+  // Отримані — зверху; далі за близькістю до отримання
+  cells.sort((x, y) => (y.unlocked - x.unlocked) || (x.sortKey - y.sortKey));
+  container._achDetails = details;
+
+  const pills = cats.map((k) =>
+    '<button type="button" class="pill' + (k === filter ? " active" : "") + '" data-filter="' + k + '">' + CATEGORIES[k] + "</button>"
+  ).join("");
+
+  const pct = achievements.length ? (unlockedCount / achievements.length) * 100 : 0;
+  container.innerHTML =
+    '<section class="hero ab-hero">' +
+      '<div class="hero-label">Досягнення</div>' +
+      '<div class="hero-value tnum">' + unlockedCount + ' <span class="ab-of">/ ' + achievements.length + "</span></div>" +
+      '<div class="hero-sub tnum">' + _achFmt(totalReward) + " очок з " + _achFmt(maxReward) + "</div>" +
+      '<div class="ab-bar"><div class="goal-bar-fill" style="width:' + pct + '%"></div></div>' +
+    "</section>" +
+    '<div class="pills ab-pills">' + pills + "</div>" +
+    (cells.length
+      ? '<div class="ab-grid">' + cells.map((c) =>
+          '<button type="button" class="ab-cell' + (c.unlocked ? "" : " is-off") + '" data-ach="' + c.key + '">' +
+            c.badge +
+            '<span class="ab-name">' + c.name + "</span>" +
+            (c.pips ? '<span class="ab-pips">' + c.pips + "</span>" : "") +
+            '<span class="ab-meta tnum">' + c.meta + "</span>" +
+          "</button>"
+        ).join("") + "</div>"
+      : '<div class="empty">Тут поки порожньо.</div>');
+
+  if (!container._achInit) {
+    container._achInit = true;
+    container.addEventListener("click", (e) => {
+      const pill = e.target.closest("[data-filter]");
+      if (pill) {
+        container.dataset.filter = pill.dataset.filter;
+        window.renderAchievementsTab();
+        return;
+      }
+      const cell = e.target.closest("[data-ach]");
+      if (cell) openAchievementSheet(container._achDetails[cell.dataset.ach]);
+    });
+  }
 };
+
+// Панель досягнення: великий значок, опис, прогрес, рівні
+function openAchievementSheet(d) {
+  if (!d || !window.openSheet) return;
+  const body = document.getElementById("entrySheetBody");
+  const foot = document.getElementById("entrySheetFoot");
+  if (!body || !foot) return;
+  foot.hidden = true;
+  foot.innerHTML = "";
+
+  const bar = (p) => '<div class="ab-bar"><div class="goal-bar-fill" style="width:' + Math.round(p * 100) + '%"></div></div>';
+  let html = "";
+  let title;
+
+  if (d.kind === "tier") {
+    const { steps, level, next, shown, isMax, group } = d;
+    title = TIER_GROUPS[group].title;
+    const earned = steps.filter((x) => x.isUnlocked).reduce((s, x) => s + x.reward, 0);
+    const maxG = steps.reduce((s, x) => s + x.reward, 0);
+    html += '<div class="ab-detail">' + achBadge(shown, isMax ? "max" : level > 0 ? "on" : "off", "ab-badge-lg") +
+      '<div class="ab-d-name">' + shown.name + "</div>" +
+      '<div class="ab-d-desc">' + (next ? "Далі: " + next.description : "Усі рівні отримано") + "</div>" +
+      (next ? bar(next.progress) + '<div class="ab-d-pct tnum">' + Math.round(next.progress * 100) + "% до рівня " + ROMAN[level] + "</div>" : "") +
+      "</div>";
+    html += '<dl class="ent-meta">' +
+      "<div><dt>Категорія</dt><dd>" + (CATEGORIES[shown.category] || "") + "</dd></div>" +
+      '<div><dt>Очки</dt><dd class="tnum">' + earned + " з " + maxG + "</dd></div></dl>";
+    html += '<div class="ab-steps">' + steps.map((x, i) =>
+      '<div class="ab-step' + (x.isUnlocked ? " done" : "") + '">' +
+        '<span class="ab-step-lvl">' + ROMAN[i] + "</span>" +
+        '<span class="ab-step-main"><span class="ab-step-name">' + x.name + '</span><span class="ab-step-desc">' + x.description + "</span></span>" +
+        '<span class="ab-step-side tnum">' + (x.isUnlocked ? "✓" : "+" + x.reward) + "</span>" +
+      "</div>"
+    ).join("") + "</div>";
+  } else {
+    const a = d.a;
+    title = a.name;
+    html += '<div class="ab-detail">' + achBadge(a, a.isUnlocked ? "on" : "off", "ab-badge-lg") +
+      '<div class="ab-d-desc">' + a.description + "</div>" +
+      (a.isUnlocked ? '<div class="ab-d-pct text-up">Отримано</div>' : bar(a.progress) + '<div class="ab-d-pct tnum">' + Math.round(a.progress * 100) + "%</div>") +
+      "</div>" +
+      '<dl class="ent-meta">' +
+        "<div><dt>Категорія</dt><dd>" + (CATEGORIES[a.category] || "") + "</dd></div>" +
+        '<div><dt>Очки</dt><dd class="tnum">' + (a.isUnlocked ? "+" : "") + a.reward + "</dd></div>" +
+      "</dl>";
+  }
+  body.innerHTML = html;
+  window.openSheet("entrySheet", title);
+}
 
 // Toast при розблокуванні
 let _hasAchBaseline = false;
@@ -781,9 +866,9 @@ window.checkNewAchievements = (workouts) => {
 function showAchToast(m) {
   const t = document.createElement("div");
   t.className = "ach-toast";
-  t.innerHTML = '<div class="ach-toast-icon">' + m.icon + '</div>' +
+  t.innerHTML = '<div class="ach-toast-icon">' + achBadge(m, "on") + '</div>' +
     '<div class="ach-toast-body">' +
-      '<div class="ach-toast-title">🎉 Розблоковано!</div>' +
+      '<div class="ach-toast-title">Нове досягнення</div>' +
       '<div class="ach-toast-name">' + m.name + '</div>' +
       '<div class="ach-toast-reward">+' + m.reward + ' очок</div>' +
     '</div>';
@@ -899,41 +984,28 @@ function transliterate(s) {
 //  МОДАЛЬНЕ ВІКНО ЕКСПОРТУ
 // ================================================================
 window.showExportModal = () => {
-  const old = document.getElementById("exportModal");
-  if (old) old.remove();
-
-  const m = document.createElement("div");
-  m.id = "exportModal";
-  m.className = "modal-overlay";
-  m.innerHTML =
-    '<div class="card modal-content modal-content-sm">' +
-      '<div class="modal-header">' +
-        '<div class="section-title">📥 Експорт рекордів</div>' +
-        '<button class="btn-del modal-close-btn" id="exportClose">✕</button>' +
-      '</div>' +
-      '<p class="export-info">Виберіть формат файлу для завантаження. Експортуються всі ваші ' +
-        (window.allWorkouts ? window.allWorkouts.length : 0) + ' записів.</p>' +
-      '<div class="export-btns">' +
-        '<button class="primary-btn export-btn-csv" id="expCsv">📊 CSV</button>' +
-        '<button class="primary-btn export-btn-pdf" id="expPdf">📄 PDF</button>' +
-      '</div>' +
-    '</div>';
-  document.body.appendChild(m);
-  requestAnimationFrame(() => m.classList.add("show"));
-
-  function close() { m.classList.remove("show"); setTimeout(() => m.remove(), 300); }
-
-  document.getElementById("exportClose").addEventListener("click", close);
-  m.addEventListener("click", e => { if (e.target === m) close(); });
-
-  document.getElementById("expCsv").addEventListener("click", () => {
-    window.exportRecordsToCSV(window.allWorkouts || []);
-    close();
-  });
-  document.getElementById("expPdf").addEventListener("click", async () => {
-    await window.exportRecordsToPDF(window.allWorkouts || []);
-    close();
-  });
+  const body = document.getElementById("entrySheetBody");
+  const foot = document.getElementById("entrySheetFoot");
+  if (!body || !foot || !window.openSheet) return;
+  const n = window.allWorkouts ? window.allWorkouts.length : 0;
+  body.innerHTML = '<p class="export-info">Файл з усіма завантаженими записами (' + n + '). CSV відкривається в таблицях, PDF — для друку.</p>';
+  foot.hidden = false;
+  foot.innerHTML =
+    '<button type="button" class="btn btn-secondary" id="expCsv">CSV</button>' +
+    '<button type="button" class="btn btn-primary" id="expPdf">PDF</button>';
+  foot.onclick = async (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b.id === "expCsv") {
+      window.exportRecordsToCSV(window.allWorkouts || []);
+      window.closeSheet();
+    } else if (b.id === "expPdf") {
+      b.disabled = true;
+      await window.exportRecordsToPDF(window.allWorkouts || []);
+      window.closeSheet();
+    }
+  };
+  window.openSheet("entrySheet", "Експорт рекордів");
 };
 
 // Кількість мілстоунів (для перевірки версії)

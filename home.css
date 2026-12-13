@@ -1,0 +1,1117 @@
+/* ================================================================
+   home.css — шар головної сторінки (Кімната Рекордів).
+   Підключається ПІСЛЯ design.css і style.css, лише в index.html.
+
+   style.css спільний з іншими модулями (банки, стрільба, вибіркові,
+   відвідувачі), тому його не чіпаємо: тут старі змінні й класи
+   переводяться на токени design.css. Вкладки переходять на нову
+   верстку поетапно — що вже переведено, прибирається звідси й зі style.css.
+   ================================================================ */
+
+/* ---------- Старі змінні → нові токени ---------- */
+/* style.css задає --accent фіолетовим і вантажиться після design.css,
+   тож помаранчевий акцент тут повертаємо явно (те саме значення, що в design.css) */
+:root,
+[data-theme="light"] {
+  --accent: #fe9c2d;
+  --bg-color: var(--bg);
+  --card-bg: var(--surface);
+  --text-main: var(--text);
+  --text-muted: var(--text-2);
+  --accent-hover: #e88a1f;
+  --success: var(--up);
+  --danger: var(--down);
+  --danger-hover: var(--down);
+  --highlight: var(--accent);
+  --border: var(--line);
+  --input-bg: var(--surface-2);
+  --shadow: none;
+  --glass-blur: none;
+}
+
+/* ---------- Основа ---------- */
+body {
+  display: block;
+  padding: 0 0 calc(100px + var(--safe-b));
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  transition: none;
+}
+/* Розмиті кольорові плями старого дизайну */
+body::before,
+body::after {
+  content: none;
+}
+
+.container {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 0 var(--pad);
+}
+
+/* Картки й заголовки старих вкладок — у вигляді design.css */
+.card {
+  background: var(--surface);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border: 0;
+  border-radius: var(--r-l);
+  box-shadow: none;
+  padding: var(--pad);
+  margin-bottom: 12px;
+}
+.section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 10px;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+  text-align: left;
+  color: var(--text);
+}
+.tab-content > .section-title,
+.sober-section > .section-title {
+  margin-top: 20px;
+}
+
+/* ---------- Шапка й рядок стану ---------- */
+.appbar {
+  padding-top: max(10px, env(safe-area-inset-top, 0px));
+}
+.status {
+  padding-bottom: 10px;
+}
+
+/* ---------- Бічне меню ---------- */
+/* Над нижньою панеллю (z 1000), під модальними вікнами (z 10000+) */
+.drawer {
+  z-index: 9999;
+}
+.scrim {
+  z-index: 9998;
+}
+/* app.js вмикає затемнення класом «active» (у design.css — «show») */
+.scrim.active {
+  opacity: 1;
+  pointer-events: auto;
+}
+.drawer-group-first {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+a.drawer-row {
+  text-decoration: none;
+  color: inherit;
+}
+.drawer-row .drawer-ico {
+  width: 20px;
+  height: 20px;
+  color: var(--text-2);
+}
+.drawer-row-danger,
+.drawer-row-danger .drawer-ico {
+  color: var(--down);
+}
+
+/* ================================================================
+   НИЖНЯ ПАНЕЛЬ: три вкладки + кругла кнопка «+»
+   Форма та сама — пристиковане дно із заокругленим верхом
+   ================================================================ */
+.bottom-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 560px;
+  padding: 8px 12px calc(10px + var(--safe-b));
+  background: var(--surface);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-top: 1px solid var(--line);
+  border-radius: var(--r-l) var(--r-l) 0 0;
+  box-shadow: none;
+}
+.nav-tabs {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: 4px;
+}
+.nav-btn {
+  flex: 1;
+  min-width: 0;
+  gap: 3px;
+  padding: 7px 4px 6px;
+  border-radius: var(--r-m);
+  color: var(--text-3);
+  transition: background-color 0.15s, color 0.15s;
+}
+.nav-btn .nav-icon {
+  width: 24px;
+  height: 24px;
+  margin: 0;
+}
+.nav-btn span {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.nav-btn.active {
+  color: var(--text);
+  background: var(--surface-2);
+  transform: none;
+}
+
+/* Кнопка «+» — окреме коло праворуч */
+.add-fab {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--text);
+}
+.add-fab svg {
+  width: 26px;
+  height: 26px;
+  stroke-width: 2;
+  transition: transform 0.18s ease-out;
+}
+.add-fab.open svg {
+  transform: rotate(45deg);
+}
+.add-fab:active {
+  background: var(--surface-3);
+}
+
+/* Меню кнопки «+» — картка над панеллю */
+.add-scrim {
+  z-index: 999; /* під панеллю: вкладки й «+» лишаються натискними */
+  background: rgba(0, 0, 0, 0.35);
+}
+[data-theme="light"] .add-scrim {
+  background: rgba(18, 18, 20, 0.18);
+}
+.add-menu {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(88px + var(--safe-b));
+  z-index: 1001;
+  width: calc(100% - 2 * var(--pad));
+  max-width: 528px;
+  margin: 0 auto;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: var(--surface);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 0.16s, transform 0.16s ease-out;
+}
+[data-theme="light"] .add-menu {
+  box-shadow: 0 12px 32px rgba(18, 18, 20, 0.16);
+}
+.add-menu.show {
+  opacity: 1;
+  transform: none;
+}
+.add-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 64px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: var(--r-m);
+  background: transparent;
+  text-align: left;
+}
+.add-item:active {
+  background: var(--surface-2);
+}
+.add-ico {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--text);
+}
+.add-ico svg {
+  width: 22px;
+  height: 22px;
+}
+.add-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.add-title {
+  font-size: 16px;
+  font-weight: 600;
+}
+.add-sub {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+/* ================================================================
+   НИЖНІ ПАНЕЛІ З ФОРМАМИ
+   ================================================================ */
+.sheet-scrim {
+  z-index: 9989;
+}
+.sheet {
+  z-index: 9990;
+  outline: none;
+}
+.sheet-tall {
+  max-height: 90vh;
+  max-height: 90dvh;
+}
+.sheet-body {
+  flex: 1;
+  min-height: 0;
+}
+.sheet-foot {
+  display: grid;
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  margin: 0 calc(-1 * var(--pad));
+  padding-left: var(--pad);
+  padding-right: var(--pad);
+}
+.sheet-form {
+  padding-bottom: 14px;
+}
+
+/* Поля в стилі design.css (і в панелях, і в старих вкладках) */
+label {
+  margin: 14px 0 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+.sheet-form > label:first-child {
+  margin-top: 4px;
+}
+input,
+select {
+  height: 46px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--r-s);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 16px;
+  -webkit-appearance: none;
+  appearance: none;
+  transition: border-color 0.15s;
+}
+input::placeholder {
+  color: var(--text-3);
+}
+input:focus,
+select:focus {
+  border-color: var(--accent);
+  box-shadow: none;
+  background: var(--surface-2);
+}
+select {
+  padding-right: 34px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238a8d93' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 18px;
+}
+input[type="date"] {
+  min-width: 0;
+}
+[data-theme="dark"] input[type="date"]::-webkit-calendar-picker-indicator {
+  filter: invert(1);
+  opacity: 0.6;
+}
+/* Перемикач і прапорці — не поле вводу */
+input[type="checkbox"],
+input[type="radio"] {
+  height: auto;
+  padding: 0;
+}
+input.switch {
+  height: 28px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-3);
+}
+input.switch:checked {
+  background: var(--accent);
+}
+
+.time-inputs,
+.time-inputs3,
+.shuttle-time-row {
+  gap: 8px;
+}
+.time-sep {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--text-3);
+}
+.shuttle-preview {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+#customEx {
+  margin-top: 8px;
+}
+
+/* Швидкі дати — пігулки */
+.date-quick {
+  gap: 8px;
+  margin: 8px 0 0;
+}
+.date-chip {
+  height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 500;
+}
+.date-chip:active {
+  background: var(--pill-on-bg);
+  color: var(--pill-on-text);
+}
+
+/* Тип результату — сегментований вибір */
+.res-type-row {
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--r-m);
+  background: var(--surface-2);
+}
+.res-type {
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-s);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 600;
+}
+.res-type.active {
+  background: var(--pill-on-bg);
+  color: var(--pill-on-text);
+}
+
+/* 1ПМ — підказка, а не плашка */
+#oneRmContainer {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: var(--r-s);
+  background: var(--surface-2);
+  box-shadow: none;
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+}
+#oneRmValue {
+  color: var(--text);
+  font-weight: 700;
+}
+
+/* «Нотатка, відео, посилання» */
+.extra-block {
+  margin: 16px 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+}
+.extra-block > summary {
+  color: var(--text);
+}
+.extra-body {
+  padding: 0 0 4px;
+}
+.extra-body label:first-child {
+  margin-top: 4px;
+}
+
+/* Вага й заміри */
+.weight-grid {
+  gap: 10px;
+}
+.body-measurements,
+.private-measurements {
+  margin-top: 18px;
+  padding: 14px 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+}
+.body-measurements-title {
+  margin-bottom: 4px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  text-transform: none;
+}
+.private-title {
+  color: var(--text) !important;
+}
+.measurements-grid {
+  gap: 0 10px;
+}
+.meas-label {
+  margin: 10px 0 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-2);
+  text-transform: none;
+  letter-spacing: 0;
+  padding: 0;
+}
+.meas-field {
+  gap: 0;
+}
+
+.photo-warning {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+/* Числові поля без стрілок (на телефоні їх і так немає, на комп'ютері заважають) */
+input[type="number"] {
+  -moz-appearance: textfield;
+}
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+/* ================================================================
+   ГОЛОВНА
+   ================================================================ */
+.tnum { font-variant-numeric: tabular-nums; }
+.stat-label { font-size: 13px; color: var(--text-2); }
+
+/* Стаж — велике число, як «Ціль» у Фундаменті */
+.hero { padding: 6px 0 18px; }
+.hero-label { font-size: 13px; color: var(--text-2); }
+.hero-value {
+  margin-top: 2px;
+  font-size: 36px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+.hero-sub { margin-top: 4px; font-size: 13px; color: var(--text-2); }
+
+/* Звання */
+.rank-top {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+.rank-cell { min-width: 0; }
+.rank-cell-end { text-align: right; }
+.rank-level {
+  margin-top: 2px;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.rank-coef {
+  margin-top: 2px;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.rank-card .goal-bar {
+  height: 6px;
+  margin-top: 14px;
+  border-radius: 3px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.goal-bar-fill {
+  height: 100%;
+  width: 0;
+  min-width: 3px;
+  border-radius: 3px;
+  background: var(--accent);
+  transition: width 0.4s ease-out;
+}
+.rank-hint { margin-top: 10px; font-size: 13px; color: var(--text-2); }
+.rank-hint:empty { display: none; }
+.rank-best { margin-top: 2px; }
+
+/* Заголовок секції з дією праворуч */
+.sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  margin: 14px 0 6px;
+}
+.sec-title { font-size: 20px; font-weight: 700; }
+.sec-head .icon-btn { margin-right: -10px; color: var(--text-2); }
+
+/* Рекорди — список, як активи */
+.rec-list {
+  background: var(--surface);
+  border-radius: var(--r-l);
+  overflow: hidden;
+}
+.rec-list:empty { display: none; }
+.rec-item { padding: 12px var(--pad); }
+.rec-item + .rec-item { border-top: 1px solid var(--line); }
+.rec-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.rec-ico {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--text);
+}
+.rec-ico svg { width: 21px; height: 21px; }
+.rec-main { flex: 1; min-width: 0; }
+.rec-name { font-weight: 600; overflow-wrap: anywhere; }
+.rec-meta { font-size: 13px; color: var(--text-2); }
+.rec-side {
+  flex: none;
+  max-width: 48%;
+  text-align: right;
+}
+.rec-val {
+  font-size: 17px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.rec-sub { font-size: 13px; color: var(--up); font-weight: 500; }
+.rec-goal { margin: 10px 0 0 52px; }
+.rec-goal .goal-bar {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.rec-goal-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 32px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.rec-goal .link-btn { padding: 4px 0; font-size: 14px; }
+.rec-goal-empty { margin-top: 2px; }
+
+/* Зал слави й «Чистий» — сітка показників */
+.fame-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 12px;
+}
+.fame-value {
+  margin-top: 2px;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.fame-sub { font-size: 13px; color: var(--text-2); }
+.fame-empty { grid-column: 1 / -1; padding: 14px 0; }
+.rec-list .empty { padding: 22px var(--pad); }
+
+/* Перемикачі в панелі «Рекорди на Головній» */
+.toggle-list { margin-top: 6px; }
+.toggle-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  margin: 0;
+  font-size: 15px;
+  color: var(--text);
+  cursor: pointer;
+}
+.toggle-row + .toggle-row { border-top: 1px solid var(--line); }
+.toggle-name { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.goal-hint { margin-top: 8px; }
+
+@media (max-width: 370px) {
+  .hero-value { font-size: 32px; }
+  .fame-value, .rank-level, .rank-coef { font-size: 19px; }
+}
+
+/* ================================================================
+   ТРЕНУВАННЯ
+   ================================================================ */
+/* Фільтр: вправи — пігулки (design.css .pills), дистанції — другий ряд */
+.ex-pills { padding-top: 4px; padding-bottom: 4px; }
+.sub-pills {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin: 6px calc(-1 * var(--pad)) 0;
+  padding: 0 var(--pad);
+}
+.sub-pills::-webkit-scrollbar { display: none; }
+.sub-pills[hidden] { display: none; }
+.sub-pills .pill-sub { font-variant-numeric: tabular-nums; }
+
+.chart-card { margin-top: 12px; padding: 12px 8px 8px 12px; }
+.chart-container { height: 220px; }
+
+/* Результат / Час над графіком */
+.metric-switch {
+  gap: 4px;
+  margin: 0 4px 10px 0;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+.metric-btn {
+  height: 32px;
+  padding: 0;
+  border-radius: 999px;
+  color: var(--text-2);
+  font-size: 14px;
+  font-weight: 600;
+}
+.metric-btn.active { background: var(--pill-on-bg); color: var(--pill-on-text); }
+
+/* Журнал по місяцях (як журнал доходів у Фундаменті) */
+.journal-list { margin-top: 4px; }
+.month { margin-top: 16px; }
+.month:first-child { margin-top: 6px; }
+.month-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 2px 6px;
+}
+.month-name { font-size: 13px; font-weight: 600; color: var(--text-2); }
+.month-count { font-size: 13px; color: var(--text-3); }
+.month-rows {
+  background: var(--surface);
+  border-radius: var(--r-l);
+  overflow: hidden;
+}
+.row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 10px var(--pad);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+.row + .row { border-top: 1px solid var(--line); }
+.row:active { background: var(--surface-2); }
+.row-day { display: flex; flex-direction: column; align-items: center; line-height: 1.15; }
+.row-day b { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.row-day small { font-size: 12px; color: var(--text-2); }
+.row-main { min-width: 0; display: flex; flex-direction: column; }
+.row-src { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-note {
+  font-size: 13px;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row-link { width: 14px; height: 14px; vertical-align: -2px; }
+.row-amt {
+  max-width: 44vw;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-weight: 700;
+  text-align: right;
+}
+.row-amt .tnum { overflow-wrap: anywhere; }
+.row-pb { margin-top: 1px; font-size: 12px; font-weight: 600; color: var(--accent); }
+[data-theme="light"] .row-pb { color: var(--warn); }
+.load-more-btn { margin-top: 14px; }
+
+/* Панель запису */
+.ent-val {
+  margin-top: 2px;
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+.ent-meta { margin: 12px 0 4px; }
+.ent-meta div {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.ent-meta dt { flex: none; font-size: 14px; color: var(--text-2); }
+.ent-meta dd { margin: 0; text-align: right; overflow-wrap: anywhere; }
+.ent-meta .link-btn { padding: 0; }
+.muted { color: var(--text-2); }
+.sheet-actions-2 { grid-template-columns: 1fr 1fr; }
+
+/* ================================================================
+   ВАГА
+   ================================================================ */
+/* ІМТ / мінімум / максимум — три показники в картці */
+.stats3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  text-align: left;
+}
+.stats3[hidden] { display: none; }
+.stats3 .stat-value {
+  margin-top: 2px;
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.stats3 .stat-value span { font-size: inherit; color: inherit; }
+.stats3 .stat-sub { margin-top: 1px; font-size: 12px; color: var(--text-2); }
+.stats3 .stat-sub.text-up { color: var(--up); }
+.stats3 .stat-sub.text-warn { color: var(--warn); }
+.stats3 .stat-sub.text-down { color: var(--down); }
+.chart-card[hidden] { display: none; }
+.row-diff { margin-top: 1px; font-size: 12px; font-weight: 600; }
+
+/* Карта пропорцій */
+#bodyMapCard { padding: var(--pad); background: var(--surface); }
+.body-map-wrapper { max-width: 230px; margin: 4px auto 0; }
+.body-map-svg { filter: none; }
+.body-shape {
+  fill: var(--surface-2);
+  stroke: var(--line-strong);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.body-marker {
+  padding: 3px 7px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+.body-marker::after { background: var(--accent); }
+.body-marker::before {
+  background: var(--toast-bg);
+  color: #ffffff;
+  border: 0;
+  font-weight: 500;
+}
+.body-marker:hover {
+  transform: translate(-50%, -50%) !important;
+  border-color: transparent !important;
+  background: var(--bg) !important;
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.marker-diff { font-size: 10px; font-weight: 700; }
+.marker-up { color: var(--up); }
+.marker-down { color: var(--down); }
+.body-map-hint { margin-top: 10px; text-align: center; }
+
+/* ================================================================
+   ФОТО
+   ================================================================ */
+.photo-day { margin-top: 12px; }
+.photo-day:first-child { margin-top: 0; }
+.photo-grid3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  border-radius: var(--r-m);
+  overflow: hidden;
+}
+.photo-tile { position: relative; aspect-ratio: 3 / 4; background: var(--surface); }
+.photo-open {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.photo-open img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.photo-del {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.55);
+  color: #ffffff;
+}
+.photo-del svg { width: 16px; height: 16px; stroke-width: 2; }
+
+/* ================================================================
+   ДОСЯГНЕННЯ
+   ================================================================ */
+/* Кольори категорій (на світлій — темніші відтінки для контрасту) */
+:root {
+  --cat-strength: #ff6b3d;
+  --cat-speed: #f5b915;
+  --cat-endurance: #14b8a6;
+  --cat-sober: #22c55e;
+  --cat-general: #4c8dff;
+  --cat-progress: #9b7bff;
+  --cat-archive: #f0569c;
+  --cat-shooting: #b8a462;
+  --cat-cans: #22c3e6;
+}
+[data-theme="light"] {
+  --cat-strength: #d9480f;
+  --cat-speed: #a86b00;
+  --cat-endurance: #0b7f73;
+  --cat-sober: #138a3d;
+  --cat-general: #2563eb;
+  --cat-progress: #6d4fd8;
+  --cat-archive: #c2185b;
+  --cat-shooting: #7a6a2a;
+  --cat-cans: #0a7f98;
+}
+.cat-strength { --cat: var(--cat-strength); }
+.cat-speed { --cat: var(--cat-speed); }
+.cat-endurance { --cat: var(--cat-endurance); }
+.cat-sober { --cat: var(--cat-sober); }
+.cat-general { --cat: var(--cat-general); }
+.cat-progress { --cat: var(--cat-progress); }
+.cat-archive { --cat: var(--cat-archive); }
+.cat-shooting { --cat: var(--cat-shooting); }
+.cat-cans { --cat: var(--cat-cans); }
+
+/* Значок: отримане — колір категорії на його ж тлі; усі рівні — заповнене коло;
+   не отримане — сіре, але сама іконка видна (видно, що буде) */
+.ab-badge {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  color: var(--cat);
+  background: color-mix(in srgb, var(--cat) 16%, transparent);
+}
+.ab-badge svg { width: 26px; height: 26px; stroke-width: 1.8; }
+.ab-badge.max {
+  color: #000000;
+  background: var(--cat);
+}
+[data-theme="light"] .ab-badge.max { color: #ffffff; }
+.ab-badge.off {
+  color: var(--text-3);
+  background: var(--surface-2);
+}
+.ab-badge-lg { width: 76px; height: 76px; }
+.ab-badge-lg svg { width: 38px; height: 38px; }
+
+.ab-hero { padding-bottom: 12px; }
+.ab-of { color: var(--text-2); font-weight: 600; }
+.ab-bar {
+  height: 6px;
+  margin-top: 12px;
+  border-radius: 3px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.ab-pills { margin-top: 2px; margin-bottom: 14px; }
+
+/* Сітка значків */
+.ab-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.ab-cell {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 6px 12px;
+  border: 0;
+  border-radius: var(--r-l);
+  background: var(--surface);
+  color: var(--text);
+  text-align: center;
+}
+.ab-cell:active { background: var(--surface-2); }
+.ab-name {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: 2.5em;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.ab-cell.is-off .ab-name { color: var(--text-2); }
+.ab-meta { font-size: 12px; color: var(--text-2); }
+.ab-pips { display: flex; gap: 3px; }
+.ab-pips i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--surface-3);
+}
+.ab-pips i.on { background: var(--accent); }
+
+/* Панель досягнення */
+.ab-detail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0 4px;
+  text-align: center;
+}
+.ab-detail .ab-bar { width: 100%; margin-top: 4px; }
+.ab-d-name { font-size: 17px; font-weight: 700; }
+.ab-d-desc { color: var(--text-2); }
+.ab-d-pct { font-size: 13px; color: var(--text-2); }
+.ab-steps { margin-top: 4px; }
+.ab-step {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--line);
+}
+.ab-step-lvl {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 700;
+}
+.ab-step.done .ab-step-lvl { background: var(--accent); color: var(--on-accent); }
+.ab-step-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ab-step-name { font-weight: 600; }
+.ab-step-desc { font-size: 13px; color: var(--text-2); }
+.ab-step-side { flex: none; font-size: 13px; color: var(--text-2); }
+.ab-step.done .ab-step-side { color: var(--up); font-weight: 700; }
+
+/* Сповіщення про нове досягнення */
+.ach-toast {
+  background: var(--toast-bg);
+  color: #ffffff;
+  border: 0;
+  border-radius: var(--r-m);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.ach-toast-icon { font-size: 0; }
+.ach-toast-icon .ab-badge { width: 40px; height: 40px; }
+.ach-toast-icon .ab-badge svg { width: 21px; height: 21px; }
+.ach-toast-title { color: rgba(255, 255, 255, 0.7); font-size: 12px; font-weight: 500; text-transform: none; letter-spacing: 0; }
+.ach-toast-name { color: #ffffff; font-weight: 700; }
+.ach-toast-reward { color: var(--up); }
+
+/* ================================================================
+   ІНСТРУКЦІЯ, ЕКСПОРТ, ВХІД
+   ================================================================ */
+.info-body { padding-bottom: 8px; }
+.info-intro { margin: 2px 0 6px; color: var(--text-2); }
+.info-body h3 { margin: 16px 0 6px; font-size: 15px; font-weight: 700; color: var(--text); }
+.info-body ul { margin: 0; padding-left: 18px; }
+.info-body li { margin: 6px 0; color: var(--text-2); }
+.info-body li b { color: var(--text); font-weight: 600; }
+.export-info { margin: 4px 0 8px; color: var(--text-2); }
+
+/* Стара кнопка «primary-btn» (вхід) — як головна дія design.css */
+button.primary-btn {
+  min-height: 48px;
+  padding: 0 20px;
+  margin-top: 16px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0;
+  box-shadow: none;
+}
+button.primary-btn:hover { transform: none; box-shadow: none; }
+button.primary-btn:active { filter: brightness(0.92); }
+.login-card .section-title { margin-bottom: 6px; }
+.login-input-mt { margin-top: 10px; }
+.login-error { margin-top: 10px; font-size: 13px; color: var(--down); }
+/* У полях фокус показує помаранчева рамка — друга обвідка зайва */
+input:focus-visible,
+select:focus-visible {
+  outline: none;
+}
+/* Помаранчевий текст на білому — темніший відтінок, як у Фундаменті */
+[data-theme="light"] {
+  --highlight: var(--warn);
+}

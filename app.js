@@ -33,35 +33,40 @@ import {
   browserSessionPersistence,
 } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
 
-// === ЛОГІКА ПЕРЕМИКАННЯ ВКЛАДОК (Сучасний підхід) ===
-document.querySelectorAll(".nav-btn").forEach((btn) => {
-  btn.addEventListener("click", (e) => {
-    // Отримуємо ID вкладки з data-атрибута кнопки
-    const tabId = btn.getAttribute("data-tab");
-    if (!tabId) return;
+// === ПЕРЕМИКАННЯ ВКЛАДОК ===
+// Одна функція і для нижньої панелі, і для бічного меню: частина вкладок
+// (досягнення, фото) відкривається лише з меню, і кнопки в панелі в них немає.
+window.openTab = (tabId) => {
+  const tab = document.getElementById(tabId);
+  if (!tab) return;
 
-    // 1. Ховаємо всі вкладки
-    document.querySelectorAll(".tab-content").forEach((tab) => {
-      tab.classList.remove("active");
-    });
+  window.closeAddMenu?.();
+  document.querySelectorAll(".tab-content").forEach((t) => t.classList.remove("active"));
+  tab.classList.add("active");
 
-    // 2. Знімаємо підсвітку з усіх кнопок меню
-    document.querySelectorAll(".nav-btn").forEach((b) => {
-      b.classList.remove("active");
-    });
-
-    // 3. Показуємо потрібну вкладку
-    document.getElementById(tabId).classList.add("active");
-
-    // 4. Підсвічуємо натиснуту кнопку
-    btn.classList.add("active");
-
-    // 5. Рендеримо вкладку Досягнень при її відкритті
-    if (tabId === "tab-achievements" && window.renderAchievementsTab) {
-      listenToAllWorkouts();
-      window.renderAchievementsTab();
-    }
+  // Підсвічуємо кнопку панелі, якщо вона в цієї вкладки є
+  document.querySelectorAll(".nav-btn").forEach((b) => {
+    b.classList.toggle("active", b.getAttribute("data-tab") === tabId);
   });
+
+  window.scrollTo(0, 0);
+
+  // Досягнення рахуються з усієї історії — вантажимо її при відкритті вкладки
+  if (tabId === "tab-achievements" && window.renderAchievementsTab) {
+    listenToAllWorkouts();
+    window.renderAchievementsTab();
+  }
+};
+
+document.querySelectorAll(".nav-btn").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    const tabId = btn.getAttribute("data-tab");
+    if (tabId) window.openTab(tabId);
+  });
+});
+
+document.querySelectorAll("[data-open-tab]").forEach((btn) => {
+  btn.addEventListener("click", () => window.openTab(btn.getAttribute("data-open-tab")));
 });
 
 const app = initializeApp(firebaseConfig);
@@ -91,40 +96,66 @@ const colRef = collection(db, "workouts");
 
 let isAdmin = false; // Глобальна змінна для перевірки власника
 
-// === ЛОГІКА ТЕМ ===
+// === ТЕМА ===
+// Ключ «workoutTheme» спільний із Фундаментом: тема однакова на всіх сторінках
 const themeBtn = document.getElementById("themeToggle");
-const themeIcon = document.getElementById("themeIcon");
-const savedTheme = localStorage.getItem("workoutTheme") || "dark";
-document.documentElement.setAttribute("data-theme", savedTheme);
-if (themeIcon) themeIcon.src = savedTheme === "dark" ? "assets/icons/sun.svg" : "assets/icons/moon.svg";
+const THEME_ICON = {
+  sun: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4"/></svg>',
+  moon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.6A8 8 0 1 1 9.4 4a6.4 6.4 0 0 0 10.6 10.6z"/></svg>',
+};
+function applyTheme(theme) {
+  document.documentElement.setAttribute("data-theme", theme);
+  const dark = theme !== "light";
+  if (themeBtn) {
+    themeBtn.innerHTML = dark ? THEME_ICON.sun : THEME_ICON.moon;
+    themeBtn.setAttribute("aria-label", dark ? "Світла тема" : "Темна тема");
+  }
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#000000" : "#ffffff");
+}
+applyTheme(localStorage.getItem("workoutTheme") === "light" ? "light" : "dark");
 
-themeBtn.addEventListener("click", () => {
-  const currentTheme = document.documentElement.getAttribute("data-theme");
-  const newTheme = currentTheme === "dark" ? "light" : "dark";
-  document.documentElement.setAttribute("data-theme", newTheme);
-  localStorage.setItem("workoutTheme", newTheme);
-  if (themeIcon) themeIcon.src = newTheme === "dark" ? "assets/icons/sun.svg" : "assets/icons/moon.svg";
-  // renderUI() removed — theme change is purely CSS, no DOM rebuild needed
+themeBtn?.addEventListener("click", () => {
+  const next = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
+  localStorage.setItem("workoutTheme", next);
+  applyTheme(next);
+  // Кольори графіків беруться з теми при побудові — перебудовуємо
+  if (weightChartInstance) {
+    weightChartInstance.destroy();
+    weightChartInstance = null;
+    updateWeightChart();
+  }
+  if (myChartInstance) window.renderUI?.();
 });
+
+// === РЯДОК СТАНУ ===
+// Код по всьому файлу пише сюди текст з емодзі («Хмара синхронізована ✅»).
+// Тут емодзі прибирається, а стан показує кольорова крапка, як у Фундаменті.
+{
+  const st = document.getElementById("status");
+  if (st) {
+    const kindOf = (t) =>
+      /помилк|не вдалося|немає доступу|❌|⚠/i.test(t) ? "err"
+      : /офлайн|не в хмарі/i.test(t) ? "warn"
+      : /синхроніз|збережено|оновлено|додано|видалено/i.test(t) ? "ok"
+      : "";
+    const sync = () => {
+      const raw = st.textContent;
+      const kind = kindOf(raw);
+      const clean = raw.replace(/[\s\p{Extended_Pictographic}️]+$/u, "").replace(/^[\p{Extended_Pictographic}️\s]+/u, "");
+      if (clean !== raw) st.textContent = clean;
+      st.className = "status" + (kind ? " status-" + kind : "");
+    };
+    new MutationObserver(sync).observe(st, { childList: true, characterData: true, subtree: true });
+    sync();
+  }
+}
 // === ЛОГІКА ВІКНА "ФУНКЦІОНАЛ" ===
 const infoBtn = document.getElementById("infoBtn");
 const infoModal = document.getElementById("infoModal");
-const closeInfoBtn = document.getElementById("closeInfoBtn");
 
-if (infoBtn && infoModal && closeInfoBtn) {
-  infoBtn.addEventListener("click", () => {
-    infoModal.classList.add("show");
-  });
-
-  closeInfoBtn.addEventListener("click", () => {
-    infoModal.classList.remove("show");
-  });
-
-  infoModal.addEventListener("click", (e) => {
-    if (e.target === infoModal) {
-      infoModal.classList.remove("show");
-    }
-  });
+// Закриття — хрестик і тап поза панеллю (загальна логіка нижніх панелей)
+if (infoBtn && infoModal) {
+  infoBtn.addEventListener("click", () => window.openSheet?.("infoModal"));
 }
 document.getElementById("workoutDate").valueAsDate = new Date();
 
@@ -166,7 +197,7 @@ document.getElementById("workoutDate").valueAsDate = new Date();
 }
 
 onAuthStateChanged(auth, (user) => {
-  const navPhotos = document.getElementById("nav-photos");
+  const drawerPhotos = document.getElementById("drawerPhotos");
   const weightPanel = document.getElementById("weightAdminPanel");
   const adminSecretBtn = document.getElementById("adminSecretBtn");
   window.__isAdmin = !!user; // для досягнень: гостям приватні категорії не показуємо
@@ -185,10 +216,11 @@ onAuthStateChanged(auth, (user) => {
       }
     } catch (e) { /* noop */ }
     document.getElementById("adminPanel").style.display = "block";
-    document.getElementById("logoutBtn").style.display = "block";
+    document.getElementById("logoutBtn").style.display = "flex";
     document.getElementById("loginSection").style.display = "none";
     if (weightPanel) weightPanel.style.display = "block";
-    if (navPhotos) navPhotos.style.display = "flex";
+    if (drawerPhotos) drawerPhotos.style.display = "flex";
+    window.setAddAvailable?.(true);
 
   if (adminSecretBtn && localStorage.getItem("isAdmin") === "true") adminSecretBtn.style.display = "flex";
   const adminVisitorsBtn = document.getElementById("adminVisitorsBtn");
@@ -216,12 +248,11 @@ onAuthStateChanged(auth, (user) => {
   const cansBtnHide = document.getElementById("cansBtn");
   if (cansBtnHide) cansBtnHide.style.display = "none";
 
-    // ХОВАЄМО ВКЛАДКУ ФОТО ТА ВИКИДАЄМО З НЕЇ, ЯКЩО ГІСТЬ
-    if (navPhotos) {
-      navPhotos.style.display = "none";
-      if (document.getElementById("tab-photos").classList.contains("active")) {
-        document.querySelector('[data-tab="tab-dashboard"]').click();
-      }
+    // ХОВАЄМО ФОТО (у панелі й у меню) ТА ВИКИДАЄМО З ВКЛАДКИ, ЯКЩО ГІСТЬ
+    if (drawerPhotos) drawerPhotos.style.display = "none";
+    window.setAddAvailable?.(false);
+    if (document.getElementById("tab-photos").classList.contains("active")) {
+      window.openTab("tab-dashboard");
     }
   }
 
@@ -386,13 +417,13 @@ const ICONS = {
   shield:   `<img src="assets/gear/vest.png"          class="themed-icon js-icon" alt="">`,
   target:   `<img src="assets/icons/target.svg"       class="themed-icon js-icon" alt="">`,
     // Кольорові inline SVG — не потребують themed-icon фільтру
-      muscle: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#10b981" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle"><rect x="2" y="10" width="3" height="4" rx="1"/><rect x="19" y="10" width="3" height="4" rx="1"/><rect x="5" y="8" width="3" height="8" rx="1"/><rect x="16" y="8" width="3" height="8" rx="1"/><line x1="8" y1="12" x2="16" y2="12"/></svg>`,
+      muscle: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#10b981" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;width:16px;height:16px;color:#10b981"><rect x="2" y="10" width="3" height="4" rx="1"/><rect x="19" y="10" width="3" height="4" rx="1"/><rect x="5" y="8" width="3" height="8" rx="1"/><rect x="16" y="8" width="3" height="8" rx="1"/><line x1="8" y1="12" x2="16" y2="12"/></svg>`,
       
-        timer: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#6366f1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle"><circle cx="12" cy="13" r="7"/><polyline points="12 10 12 13 14 15"/><line x1="10" y1="2" x2="14" y2="2"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="19" y1="5" x2="17" y2="7"/></svg>`,
+        timer: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#6366f1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;width:16px;height:16px;color:#6366f1"><circle cx="12" cy="13" r="7"/><polyline points="12 10 12 13 14 15"/><line x1="10" y1="2" x2="14" y2="2"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="19" y1="5" x2="17" y2="7"/></svg>`,
         
-          location: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#f43f5e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>`,
+          location: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#f43f5e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;width:16px;height:16px;color:#f43f5e"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>`,
           
-            chart: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#f59e0b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/><polyline points="4 16 8 12 14 8 18 10 22 7"/><polyline points="19 7 22 7 22 10"/></svg>`,
+            chart: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#f59e0b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;width:16px;height:16px;color:#f59e0b"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/><polyline points="4 16 8 12 14 8 18 10 22 7"/><polyline points="19 7 22 7 22 10"/></svg>`,
 };
 // === КЕШУВАННЯ DOM-ЕЛЕМЕНТІВ (Для продуктивності) ===
 const DOM = {
@@ -565,111 +596,110 @@ window.updateDropdowns = () => {
   if (addList.includes(currentEx) || currentEx === "custom")
     exSelect.value = currentEx;
 
-  // === ДВОРІВНЕВИЙ ФІЛЬТР ===
-  const freq = {};
-  allWorkouts.forEach(w => { freq[w.exercise] = (freq[w.exercise] || 0) + 1; });
-
-  function _baseType(ex) {
-    if (ex.startsWith("Біг ")) return "Біг";
-    if (ex.startsWith("Спринт ")) return "Спринт";
-    if (ex.startsWith("Човниковий біг ")) return "Човниковий біг";
-    return ex;
-  }
-
-  const groups = {};
-  dbExercises.forEach(ex => {
-    const bt = _baseType(ex);
-    if (!groups[bt]) groups[bt] = [];
-    groups[bt].push(ex);
-  });
-
-  const groupFreq = {};
-  Object.keys(groups).forEach(g => {
-    groupFreq[g] = groups[g].reduce((s, ex) => s + (freq[ex] || 0), 0);
-  });
-  const sortedGroups = Object.keys(groups).sort((a, b) => groupFreq[b] - groupFreq[a]);
-
-  const filterType = document.getElementById("filterType");
-  const filterSub  = document.getElementById("filterSub");
-  if (!filterType || !filterSub) return; // HTML не оновлений — пропускаємо фільтр
-
-  const prevType = filterType.value;
-  const prevSub  = filterSub.value;
-
-  filterType.innerHTML = `<option value="">— Вправа —</option>` +
-    sortedGroups.map(g => `<option value="${g}">${g}</option>`).join("");
-
-  if (sortedGroups.includes(prevType)) filterType.value = prevType;
-
-  _rebuildSubFilter(groups, prevType, prevSub);
+  // Фільтр журналу: вправи — пігулки, дистанції — другий ряд
+  _renderExerciseFilter();
 };
 
-// Повторна побудова sub-фільтра
-function _rebuildSubFilter(groups, typeVal, prevSub) {
-  const filterSub = document.getElementById("filterSub");
-  if (!filterSub) return;
+// === ФІЛЬТР ЖУРНАЛУ (пігулки) ===
+// Стан фільтра. Раніше це були два <select>, тепер — пігулки, як у Фундаменті.
+let _fType = ""; // група: "Підтягування", "Біг"…; "" — усі вправи
+let _fSub = "";  // конкретна вправа групи: "Біг 3 км"; "" — уся група
 
-  if (!typeVal || !groups) {
-    filterSub.style.display = "none";
-    return;
-  }
-
-  const subs = groups[typeVal] || [];
-
-  // Якщо у цього типу тільки один варіант — субфільтр не потрібен
-  if (subs.length <= 1) {
-    filterSub.style.display = "none";
-    return;
-  }
-
-  // Сортуємо дистанції розумно (числа — числово, текст — алфавітно)
-  const freq = {};
-  allWorkouts.forEach(w => { freq[w.exercise] = (freq[w.exercise] || 0) + 1; });
-  const sorted = [...subs].sort((a, b) => {
-    const na = parseFloat(a.replace(/[^\d.]/g, "")) || 0;
-    const nb = parseFloat(b.replace(/[^\d.]/g, "")) || 0;
-    return na - nb;
-  });
-
-  filterSub.innerHTML = sorted.map(s =>
-    `<option value="${s}">${_subLabel(s, typeVal)}</option>`
-  ).join("");
-  filterSub.style.display = "block";
-
-  if (subs.includes(prevSub)) filterSub.value = prevSub;
-  else filterSub.value = sorted[0];
-}
-
-// Скорочена назва для sub: "Біг 5 км" → "5 км"; "Спринт 100 м" → "100 м"; "Човниковий біг 4×9м" → "4×9м"
-function _subLabel(ex, base) {
-  const trimmed = ex.replace(base, "").trim();
-  if (trimmed) return trimmed;
-  // Старі записи без схеми
-  if (base === "Човниковий біг") return "10×10м (старі)";
+// "Біг 3 км" → "Біг"; інші вправи — самі собі група
+function _baseType(ex) {
+  if (ex.startsWith("Біг ")) return "Біг";
+  if (ex.startsWith("Спринт ")) return "Спринт";
+  if (ex.startsWith("Човниковий біг ")) return "Човниковий біг";
   return ex;
 }
 
-// Обробник зміни першого рівня фільтра
-window.onFilterTypeChange = () => {
-  const filterType = document.getElementById("filterType");
-  const typeVal = filterType.value;
-
-  function _baseType(ex) {
-    if (ex.startsWith("Біг ")) return "Біг";
-    if (ex.startsWith("Спринт ")) return "Спринт";
-    if (ex.startsWith("Човниковий біг ")) return "Човниковий біг";
-    return ex;
-  }
+// Групи з завантажених записів: { "Біг": ["Біг 3 км", "Біг 5 км"], … }
+function _exerciseGroups() {
   const groups = {};
-  allWorkouts.forEach(w => {
+  allWorkouts.forEach((w) => {
+    if (!w.exercise) return;
     const bt = _baseType(w.exercise);
     if (!groups[bt]) groups[bt] = [];
     if (!groups[bt].includes(w.exercise)) groups[bt].push(w.exercise);
   });
+  return groups;
+}
 
-  _rebuildSubFilter(groups, typeVal, "");
+// Скорочена назва для дистанції: "Біг 5 км" → "5 км"; "Човниковий біг 4×9м" → "4×9м"
+function _subLabel(ex, base) {
+  const trimmed = ex.replace(base, "").trim();
+  if (trimmed) return trimmed;
+  if (base === "Човниковий біг") return "10×10м (старі)"; // старі записи без схеми
+  return ex;
+}
+
+function _renderExerciseFilter() {
+  const box = document.getElementById("exPills");
+  if (!box) return;
+  const groups = _exerciseGroups();
+  const freq = {};
+  allWorkouts.forEach((w) => {
+    const g = _baseType(w.exercise || "");
+    freq[g] = (freq[g] || 0) + 1;
+  });
+  // Найчастіші — першими
+  const sorted = Object.keys(groups).sort((a, b) => freq[b] - freq[a] || a.localeCompare(b, "uk"));
+  if (_fType && !groups[_fType]) { _fType = ""; _fSub = ""; }
+
+  box.innerHTML = ["", ...sorted].map((g) =>
+    `<button type="button" class="pill${g === _fType ? " active" : ""}" data-type="${escapeHTML(g)}" aria-pressed="${g === _fType}">${g ? escapeHTML(g) : "Усі"}</button>`
+  ).join("");
+  _renderSubFilter(groups);
+}
+
+function _renderSubFilter(groups) {
+  const box = document.getElementById("subPills");
+  if (!box) return;
+  const subs = (_fType && groups[_fType]) || [];
+  // Одна дистанція або звичайна вправа — другий ряд не потрібен
+  if (subs.length <= 1) {
+    _fSub = "";
+    box.hidden = true;
+    box.innerHTML = "";
+    return;
+  }
+  const num = (s) => parseFloat(s.replace(/[^\d.]/g, "")) || 0;
+  const sorted = [...subs].sort((a, b) => num(a) - num(b));
+  if (!subs.includes(_fSub)) _fSub = sorted[0];
+  box.innerHTML = sorted.map((s) =>
+    `<button type="button" class="pill-sub${s === _fSub ? " active" : ""}" data-sub="${escapeHTML(s)}" aria-pressed="${s === _fSub}">${escapeHTML(_subLabel(s, _fType))}</button>`
+  ).join("");
+  box.hidden = false;
+}
+
+// Вибрана пігулка має бути видна (довгий ряд прокручується вбік)
+function _revealPill(box) {
+  const el = box?.querySelector(".active");
+  if (!el) return;
+  const l = el.offsetLeft - box.offsetLeft;
+  if (l < box.scrollLeft || l + el.offsetWidth > box.scrollLeft + box.clientWidth) {
+    box.scrollTo({ left: Math.max(0, l - 16), behavior: "smooth" });
+  }
+}
+
+document.getElementById("exPills")?.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-type]");
+  if (!b || b.dataset.type === _fType) return;
+  _fType = b.dataset.type;
+  _fSub = "";
+  _renderExerciseFilter();
+  _revealPill(document.getElementById("exPills"));
   renderUI();
-};
+});
+
+document.getElementById("subPills")?.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-sub]");
+  if (!b || b.dataset.sub === _fSub) return;
+  _fSub = b.dataset.sub;
+  _renderSubFilter(_exerciseGroups());
+  _revealPill(document.getElementById("subPills"));
+  renderUI();
+});
 // Допоміжна функція для отримання числа з рядка (напр. "15 (2:00)" -> 15, "5.5 км" -> 5.5)
 function parseValue(valStr) {
   if (!valStr) return 0;
@@ -1012,7 +1042,6 @@ window.toggleNote = (id) => {
 
 // === ЛОГІКА ВІКНА ЦІЛЕЙ ===
 let currentGoalExercise = ""; // Пам'ятаємо, для якої вправи ставимо ціль
-const goalModal = document.getElementById("goalModal");
 const goalInput = document.getElementById("goalInput");
 
 // Відкриття вікна
@@ -1022,16 +1051,13 @@ window.setGoal = (exercise) => {
     return;
   }
   currentGoalExercise = exercise;
-  document.getElementById("goalModalTitle").innerText = `🎯 Ціль: ${exercise}`;
   goalInput.value = allGoals[exercise] || ""; // Підставляємо поточну ціль, якщо є
-  goalModal.classList.add("show");
-  setTimeout(() => goalInput.focus(), 100); // Автоматично ставимо курсор
+  // Для бігу ціль зберігається в секундах (як і раніше)
+  const lbl = document.getElementById("goalInputLabel");
+  if (lbl) lbl.textContent = isRunningExercise(exercise) ? "Бажаний час, секунд (20:00 = 1200)" : "Бажаний результат";
+  window.openSheet?.("goalSheet", `Ціль: ${exercise}`);
+  setTimeout(() => goalInput.focus(), 250); // Автоматично ставимо курсор
 };
-
-// Закриття вікна
-document.getElementById("closeGoalBtn")?.addEventListener("click", () => {
-  goalModal.classList.remove("show");
-});
 
 // Збереження цілі у Firebase
 document.getElementById("saveGoalBtn")?.addEventListener("click", async () => {
@@ -1053,18 +1079,11 @@ document.getElementById("saveGoalBtn")?.addEventListener("click", async () => {
         return;
       }
     }
-    goalModal.classList.remove("show");
+    window.closeSheet?.();
   } catch (error) {
     alert("Помилка збереження: " + error.message);
   }
 });
-
-// Закриття при кліку поза вікном
-if (goalModal) {
-  goalModal.addEventListener("click", (e) => {
-    if (e.target === goalModal) goalModal.classList.remove("show");
-  });
-}
 // === АБСОЛЮТНІ РЕКОРДИ (П'єдестал) ===
 // stats/pedestal       — найкращий запис кожної вправи за Силовим індексом, порахований
 //                        з усієї історії (гостям не треба вантажити весь журнал).
@@ -1076,7 +1095,6 @@ let _pedestalCfgUnsub = null;
 let _pedestalHidden = null;      // Set назв; null — налаштування ще не прийшли
 let _pedestalCfgExists = null;   // null — невідомо
 let _pedestalCfgMigrating = false;
-let _pedestalPanelOpen = false;
 const PEDESTAL_HIDDEN_LS = "pedestalHidden";
 const STRENGTH_1RM_EX = [EX.PULLUPS, EX.PUSHUPS, EX.DIPS];
 
@@ -1121,36 +1139,85 @@ function _savePedestalHidden() {
   });
 }
 
+// Іконки дисциплін у списку рекордів
+const REC_ICON = {
+  pullups: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h16"/><path d="M12 20V8.5M7.5 13L12 8.5l4.5 4.5"/></svg>',
+  strength: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5v11M17.5 6.5v11M3.5 9v6M20.5 9v6M6.5 12h11"/></svg>',
+  speed: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 2M10 2.5h4"/></svg>',
+  other: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="6"/><path d="M8.6 13.9L7 21.5l5-2.8 5 2.8-1.6-7.6"/></svg>',
+};
+function _recIcon(ex) {
+  if (ex === EX.PULLUPS) return REC_ICON.pullups;
+  if (ex === EX.PUSHUPS || ex === EX.DIPS) return REC_ICON.strength;
+  if (ex.startsWith("Біг") || ex.startsWith("Спринт") || ex.startsWith("Човниковий")) return REC_ICON.speed;
+  return REC_ICON.other;
+}
+
 function _pedestalCardsInit(container) {
   if (container._pedInit) return;
   container._pedInit = true;
+
+  // Ціль (рядок рекорду)
   container.addEventListener("click", (e) => {
     const goalBtn = e.target.closest("[data-goal-ex]");
-    if (goalBtn) { window.setGoal(goalBtn.dataset.goalEx); return; }
-    if (!isAdmin) return;
-    if (e.target.closest("#pedestalSettingsBtn")) {
-      _pedestalPanelOpen = !_pedestalPanelOpen;
-      renderPedestal();
-      return;
-    }
-    const tgl = e.target.closest(".pedestal-toggle-btn");
-    if (tgl) {
-      const ex = tgl.dataset.ex;
-      if (!_pedestalHidden) _pedestalHidden = new Set(_localPedestalHidden());
-      if (_pedestalHidden.has(ex)) _pedestalHidden.delete(ex);
-      else _pedestalHidden.add(ex);
-      renderPedestal();
-      _savePedestalHidden();
-      return;
-    }
-    if (e.target.closest("#pedestalRecalcBtn")) syncGlobalStats();
+    if (goalBtn) window.setGoal(goalBtn.dataset.goalEx);
   });
+
+  // ⚙ у заголовку → панель «які рекорди показувати»
+  document.getElementById("pedestalSettingsBtn")?.addEventListener("click", () => {
+    if (!isAdmin) return;
+    _renderPedestalToggles();
+    window.openSheet?.("pedestalSheet");
+  });
+
+  document.getElementById("pedestalSheetList")?.addEventListener("change", (e) => {
+    const sw = e.target.closest("input[data-ex]");
+    if (!sw || !isAdmin) return;
+    const ex = sw.dataset.ex;
+    if (!_pedestalHidden) _pedestalHidden = new Set(_localPedestalHidden());
+    if (sw.checked) _pedestalHidden.delete(ex);
+    else _pedestalHidden.add(ex);
+    renderPedestal();
+    _savePedestalHidden();
+  });
+
+  document.getElementById("pedestalRecalcBtn")?.addEventListener("click", () => {
+    if (!isAdmin) return;
+    window.closeSheet?.();
+    syncGlobalStats();
+  });
+}
+
+// Вправи, що потрапляють на п'єдестал (старі записи човникового без схеми — ні, як і раніше)
+function _pedestalExercises() {
+  return Object.keys(pedestalData || {}).filter(
+    (ex) => ex !== EX.SHUTTLE && pedestalData[ex] && typeof pedestalData[ex] === "object",
+  );
+}
+
+function _renderPedestalToggles() {
+  const list = document.getElementById("pedestalSheetList");
+  if (!list) return;
+  const hiddenSet = _pedestalHidden || new Set(_localPedestalHidden());
+  const exercises = _pedestalExercises();
+  list.innerHTML = exercises.length
+    ? exercises.map((ex) => {
+        const safe = escapeHTML(ex);
+        return `<label class="toggle-row">
+          <span class="toggle-name">${safe}</span>
+          <input type="checkbox" class="switch" role="switch" data-ex="${safe}" ${hiddenSet.has(ex) ? "" : "checked"} />
+        </label>`;
+      }).join("")
+    : '<div class="empty">Ще немає жодного рекорду.</div>';
 }
 
 function renderPedestal() {
   const container = document.getElementById("pedestalContainer");
   if (!container) return;
   _pedestalCardsInit(container);
+
+  const settingsBtn = document.getElementById("pedestalSettingsBtn");
+  if (settingsBtn) settingsBtn.hidden = !isAdmin;
 
   // Старі налаштування з цього телефона — один раз переносимо в базу (лише власник)
   if (isAdmin && _pedestalCfgExists === false && !_pedestalCfgMigrating && _localPedestalHidden().length) {
@@ -1159,39 +1226,15 @@ function renderPedestal() {
     _savePedestalHidden();
   }
 
-  // Старі записи човникового бігу без схеми не показуємо (як і раніше)
-  const exercises = Object.keys(pedestalData || {}).filter(
-    (ex) => ex !== EX.SHUTTLE && pedestalData[ex] && typeof pedestalData[ex] === "object",
-  );
-
+  const exercises = _pedestalExercises();
   const hiddenSet = _pedestalHidden || new Set(_localPedestalHidden());
 
-  // Керування (лише власнику)
-  let controlHtml = "";
-  if (isAdmin) {
-    const btnList = exercises.map((ex) => {
-      const hidden = hiddenSet.has(ex);
-      const safe = escapeHTML(ex);
-      const shortLabel = safe.replace("Човниковий біг ", "Ч.б. ");
-      return `<button type="button" class="pedestal-toggle-btn ${hidden ? "" : "active"}" data-ex="${safe}">${shortLabel}</button>`;
-    }).join("");
-    controlHtml = `
-    <div class="pedestal-header-row">
-      <button type="button" class="pedestal-settings-btn" id="pedestalSettingsBtn">⚙️ Налаштувати</button>
-    </div>
-    <div class="pedestal-controls" id="pedestalControls" style="display:${_pedestalPanelOpen ? "block" : "none"}">
-      <div class="pedestal-controls-title">Відображати рекорди (бачать усі):</div>
-      <div class="pedestal-controls-list">${btnList}</div>
-      <div style="margin-top: 12px; display: flex; justify-content: flex-end;">
-        <button type="button" class="pedestal-settings-btn" id="pedestalRecalcBtn">🔄 Перерахувати з усієї історії</button>
-      </div>
-    </div>`;
-  }
+  // Відкрита панель налаштувань — оновлюємо й її
+  if (!document.getElementById("pedestalSheet")?.hidden) _renderPedestalToggles();
 
-  // Порожньо: власнику все одно лишаємо ⚙️ з кнопкою перерахунку
   if (exercises.length === 0) {
     container.innerHTML = _pedestalLoaded
-      ? controlHtml + '<div class="empty-state" style="grid-column: 1 / -1;">Ще немає жодного рекорду. Час тренуватись!</div>'
+      ? '<div class="empty">Ще немає жодного рекорду. Час тренуватись!</div>'
       : "";
     return;
   }
@@ -1202,9 +1245,15 @@ function renderPedestal() {
     const maxW = pedestalData[ex];
     const safeEx = escapeHTML(ex);
 
+    // 1ПМ рахуємо тут, а не беремо збережений: так він завжди за тією ж формулою,
+    // що й статус та історія (повтори понад 10 = 10). Лише для силових з вагою тіла.
+    const rm = STRENGTH_1RM_EX.includes(ex) ? calculate1RM(maxW.count, maxW.date) : 0;
+    const days = getDaysAgo(maxW.date);
+    const standing = days === 0 ? "встановлено сьогодні" : formatDaysStanding(days).toLowerCase();
+
     // Ціль
     const goal = allGoals[ex];
-    let goalHTML = `<button type="button" class="goal-btn" data-goal-ex="${safeEx}">+ Задати ціль</button>`;
+    let goalHTML = "";
     if (goal) {
       const goalNum = parseFloat(goal);
       let percent;
@@ -1212,106 +1261,72 @@ function renderPedestal() {
       if (isRunningExercise(ex)) {
         const actualTime = parseTimeFromCount(maxW.count);
         percent = actualTime > 0 ? Math.round((goalNum / actualTime) * 100) : 0;
-        goalLabel = `Ціль: ${formatSecondsToTime(goalNum)}`;
+        goalLabel = `Ціль ${formatSecondsToTime(goalNum)}`;
       } else {
         percent = goalNum > 0 ? Math.round(((parseFloat(maxW.absoluteMaxReps) || 0) / goalNum) * 100) : 0;
-        goalLabel = `Ціль: ${escapeHTML(String(goalNum))}`;
+        goalLabel = `Ціль ${escapeHTML(String(goalNum))}`;
       }
       percent = Math.max(0, Math.min(100, percent));
       goalHTML = `
-                <div class="goal-header">
-                    <span>${goalLabel}</span>
-                    <span>${percent}%</span>
-                </div>
-                <div class="progress-bg">
-                    <div class="progress-fill" style="width: ${percent}%;"></div>
-                </div>
-                <div style="text-align:right; margin-top:5px;">
-                    <button type="button" class="goal-btn" style="padding:2px 5px; font-size: 0.65rem;" data-goal-ex="${safeEx}">Змінити</button>
-                </div>
-            `;
+        <div class="rec-goal">
+          <div class="goal-bar" role="presentation"><div class="goal-bar-fill" style="width:${percent}%"></div></div>
+          <div class="rec-goal-row">
+            <span class="tnum">${goalLabel} · ${percent}%</span>
+            ${isAdmin ? `<button type="button" class="link-btn" data-goal-ex="${safeEx}">Змінити</button>` : ""}
+          </div>
+        </div>`;
+    } else if (isAdmin) {
+      goalHTML = `
+        <div class="rec-goal rec-goal-empty">
+          <button type="button" class="link-btn" data-goal-ex="${safeEx}">Задати ціль</button>
+        </div>`;
     }
 
-    let icon = ICONS.medal;
-    if (ex.startsWith("Біг") || ex.startsWith("Спринт") || ex.startsWith("Човниковий")) icon = ICONS.bolt;
-    if (ex === EX.PULLUPS) icon = ICONS.trophy;
-    if (ex === EX.PUSHUPS) icon = ICONS.fire;
-
-    // 1ПМ рахуємо тут, а не беремо збережений: так він завжди за тією ж формулою,
-    // що й статус та історія (повтори понад 10 = 10). Лише для силових з вагою тіла.
-    const rm = STRENGTH_1RM_EX.includes(ex) ? calculate1RM(maxW.count, maxW.date) : 0;
-    const rmBadge = rm > 0
-      ? `<div style="font-size: 0.95rem; color: var(--success); font-weight: 800; margin-top: -5px; margin-bottom: 8px; text-shadow: 0 0 10px rgba(16, 185, 129, 0.3);">${ICONS.bulb} 1ПМ: +${rm} кг</div>`
-      : "";
-
-    const daysStanding = getDaysAgo(maxW.date);
-    const daysBadge = `<div style="font-size: 0.85rem; color: var(--highlight); font-weight: 800; margin-top: 5px; margin-bottom: 10px; background: rgba(245, 158, 11, 0.15); border: 1px dashed var(--highlight); padding: 4px 8px; border-radius: 12px; display: inline-block; box-shadow: 0 4px 10px rgba(245, 158, 11, 0.1);">
-            ${formatDaysStanding(daysStanding)}
-        </div>`;
-
     html += `
-            <div class="record-card">
-                <div class="record-icon">${icon}</div>
-                <div class="record-title">${safeEx}</div>
-                <div class="record-value">${escapeHTML(maxW.count)}</div>
-                ${rmBadge}
-                ${daysBadge}
-                <div class="record-date">${escapeHTML(formatDate(maxW.date))}</div>
-                <div class="goal-container">${goalHTML}</div>
-            </div>
-        `;
+      <div class="rec-item">
+        <div class="rec-row">
+          <span class="rec-ico">${_recIcon(ex)}</span>
+          <div class="rec-main">
+            <div class="rec-name">${safeEx}</div>
+            <div class="rec-meta tnum">${escapeHTML(formatDate(maxW.date))} · ${standing}</div>
+          </div>
+          <div class="rec-side">
+            <div class="rec-val tnum">${escapeHTML(maxW.count)}</div>
+            ${rm > 0 ? `<div class="rec-sub tnum">1ПМ +${rm} кг</div>` : ""}
+          </div>
+        </div>
+        ${goalHTML}
+      </div>`;
   });
 
   if (!html) {
     html = isAdmin
-      ? '<div class="empty-state" style="grid-column: 1 / -1;">Усі рекорди сховані. ⚙️ «Налаштувати» — вибрати, що показувати.</div>'
-      : '<div class="empty-state" style="grid-column: 1 / -1;">Рекорди приховані.</div>';
+      ? '<div class="empty">Усі рекорди сховані. Кнопка над списком — вибрати, що показувати.</div>'
+      : '<div class="empty">Рекорди приховані.</div>';
   }
-  container.innerHTML = controlHtml + html;
+  container.innerHTML = html;
 }
 
-// Функція рендеру Глобальної Статистики
-// Оновлена функція рендеру Глобальної Статистики (Агрегація)
+// Зал слави: сумарні повтори й кілометри
 function renderGlobalStats() {
   const container = document.getElementById("globalStatsContainer");
   if (!container) return;
 
-  // Допоміжна функція для красивого форматування чисел (10000 -> 10 000)
   const fmt = (num) => num.toLocaleString("uk-UA");
+  const cell = (label, value, unit) => `
+    <div class="fame-cell">
+      <div class="stat-label">${label}</div>
+      <div class="fame-value tnum">${value}</div>
+      <div class="fame-sub">${unit}</div>
+    </div>`;
+
   let html = "";
+  if (globalStats[EX.PULLUPS] > 0) html += cell("Підтягування", fmt(globalStats[EX.PULLUPS]), "разів");
+  if (globalStats[EX.PUSHUPS] > 0) html += cell("Відтискання", fmt(globalStats[EX.PUSHUPS]), "разів");
+  if (globalStats[EX.DIPS] > 0) html += cell("Бруси", fmt(globalStats[EX.DIPS]), "разів");
+  if (globalStats[EX.RUN] > 0) html += cell("Пробіг", fmt(Math.round(globalStats[EX.RUN] * 10) / 10), "км");
 
-  if (globalStats["Підтягування"] > 0) {
-    html += `<div class="stat-card">
-                    <div class="stat-title">${ICONS.trophy} Підтягування</div>
-                    <div class="stat-value">${fmt(globalStats["Підтягування"])} <span>разів</span></div>
-                 </div>`;
-  }
-  if (globalStats["Відтискання"] > 0) {
-    html += `<div class="stat-card">
-                    <div class="stat-title">${ICONS.fire} Відтискання</div>
-                    <div class="stat-value">${fmt(globalStats["Відтискання"])} <span>разів</span></div>
-                 </div>`;
-  }
-  if (globalStats["Бруси"] > 0) {
-    html += `<div class="stat-card">
-                    <div class="stat-title">${ICONS.bolt} Бруси</div>
-                    <div class="stat-value">${fmt(globalStats["Бруси"])} <span>разів</span></div>
-                 </div>`;
-  }
-  if (globalStats["Біг"] > 0) {
-    let runDist = Math.round(globalStats["Біг"] * 10) / 10;
-    html += `<div class="stat-card">
-                    <div class="stat-title">${ICONS.bolt} Пробіг</div>
-                    <div class="stat-value">${fmt(runDist)} <span>км</span></div>
-                 </div>`;
-  }
-
-  if (html === "") {
-    container.innerHTML =
-      '<div style="grid-column: span 2; text-align: center; color: var(--text-muted);">Ще немає даних для статистики</div>';
-  } else {
-    container.innerHTML = html;
-  }
+  container.innerHTML = html || '<div class="empty fame-empty">Ще немає даних для статистики</div>';
 }
 
 // --- ФУНКЦІЯ: СПОРТИВНИЙ СТАТУС ---
@@ -1382,10 +1397,10 @@ function renderSportStatus() {
     }
     elLevel.innerText = "—";
     elLevel.style.color = "var(--text-muted)";
-    elCoef.innerText = "Коефіцієнт відносної сили: —";
+    elCoef.innerText = "—";
     elFill.style.width = "0%";
     elHint.innerText = !hasWeight
-      ? "Додай вагу у вкладці «Вага» — без неї коефіцієнт не порахувати."
+      ? "Додай вагу (кнопка «+» → Вага) — без неї коефіцієнт не порахувати."
       : `За ${STATUS_DAYS} днів немає підтягувань — запиши підхід, і звання оновиться.`;
     if (elBest) elBest.innerText = "";
     card.style.display = "block";
@@ -1419,7 +1434,7 @@ function renderSportStatus() {
 
   elLevel.innerText = lvl.name;
   elLevel.style.color = lvl.color;
-  elCoef.innerText = `Коефіцієнт відносної сили: ${coef.toFixed(2)}`;
+  elCoef.innerText = coef.toFixed(2);
   elFill.style.width = `${percent}%`;
   elFill.style.background = lvl.color;
 
@@ -1442,63 +1457,35 @@ function renderSportStatus() {
   card.style.display = "block";
 }
 // === ПОБУДОВА ГРАФІКА ТРЕНУВАНЬ ===
-// Вправа для прикладу в підказці: підтягування, а якщо їх ще немає — найчастіша
-// (список у фільтрі вже відсортований за частотою)
-function _chartHintExample() {
-  const ft = document.getElementById("filterType");
-  if (!ft) return null;
-  const values = [...ft.options].map((o) => o.value).filter(Boolean);
-  if (values.includes("Підтягування")) return "Підтягування";
-  return values[0] || null;
+// Кольори графіків — з токенів design.css (тема перемикається без перезавантаження)
+function _chartTheme() {
+  const st = getComputedStyle(document.documentElement);
+  const v = (name, fb) => st.getPropertyValue(name).trim() || fb;
+  return {
+    textColor: v("--text-2", "#8a8d93"),
+    gridColor: v("--line", "#232429"),
+    accent: v("--accent", "#fe9c2d"),
+    surface: v("--surface", "#131416"),
+    up: v("--up", "#22af6b"),
+    tooltipBg: v("--toast-bg", "#2a2b31"),
+    font: "Inter, system-ui, sans-serif",
+  };
 }
-
-// Тап по прикладу в підказці — одразу графік цієї вправи
-window.pickChartExercise = (ex) => {
-  const ft = document.getElementById("filterType");
-  if (!ex || !ft || ![...ft.options].some((o) => o.value === ex)) return;
-  ft.value = ex;
-  window.onFilterTypeChange();
-};
-
 function updateChart(workouts, filterValue) {
   const canvas = document.getElementById("progressChart");
   const ctx = canvas.getContext("2d");
-  const chartCard = canvas.parentElement.parentElement;
-  const container = canvas.parentElement;
+  const chartCard = canvas.closest(".chart-card");
 
-  // Створюємо преміальну текстову підказку
-  let hint = document.getElementById("chartHint");
-  if (!hint) {
-    hint = document.createElement("div");
-    hint.id = "chartHint";
-    hint.style.cssText = `position: absolute; top: 0; left: 0; width: 100%; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 15px; background: linear-gradient(135deg, rgba(99, 102, 241, 0.05), rgba(16, 185, 129, 0.05)); border: 2px dashed rgba(99, 102, 241, 0.3); border-radius: 20px; pointer-events: none; user-select: none; -webkit-user-select: none; display: none;`;
-
-    // Підказка «прозора» для дотиків (pointer-events: none), а кнопка-приклад — ні
-    hint.innerHTML = `<div style="font-size: 3rem; filter: drop-shadow(0 10px 15px rgba(99,102,241,0.3)); margin-bottom: 10px;">📊</div><div style="color: var(--text-main); font-size: 1.1rem; font-weight: 900; letter-spacing: 0.5px; margin-bottom: 10px;">Загальний графік відпочиває</div><div style="color: var(--text-muted); font-size: 0.9rem; line-height: 1.5; max-width: 100%;">Обери щось одне<span id="chartHintEx"> (наприклад, <button type="button" id="chartHintBtn" style="display: inline-block; color: var(--highlight); font: inherit; font-weight: 800; line-height: inherit; background: rgba(245, 158, 11, 0.15); padding: 2px 8px; border-radius: 8px; border: 1px solid rgba(245, 158, 11, 0.3); margin: 0 4px; cursor: pointer; pointer-events: auto; -webkit-tap-highlight-color: transparent;">🦍 Підтягування</button>)</span>, щоб побачити динаміку!</div>`;
-
-    hint.querySelector("#chartHintBtn").addEventListener("click", (e) => {
-      window.pickChartExercise(e.currentTarget.dataset.ex);
-    });
-
-    container.appendChild(hint);
-  }
-
-  // Якщо вибрано "Усі рекорди" або немає тренувань
+  // Усі вправи або порожньо — графіка немає взагалі (раніше тут була порожня картка-підказка)
   if (workouts.length === 0 || !filterValue || filterValue === "none") {
-    const ex = _chartHintExample();
-    const btn = hint.querySelector("#chartHintBtn");
-    hint.querySelector("#chartHintEx").hidden = !ex;
-    if (ex) {
-      btn.dataset.ex = ex;
-      btn.textContent = (ex === "Підтягування" ? "🦍 " : "") + ex;
+    if (myChartInstance) {
+      myChartInstance.destroy();
+      myChartInstance = null;
     }
-    chartCard.style.display = "block";
-    canvas.style.display = "none";
-    hint.style.display = "flex";
+    chartCard.hidden = true;
     return;
   }
-
-  chartCard.style.display = "block";
+  chartCard.hidden = false;
 
   // Запис і з числом, і з часом у дужках ("50 (0:41.2)"). Оголошено ДО перемикача:
   // раніше const стояв нижче, перемикач звертався до нього завчасно
@@ -1530,9 +1517,6 @@ function updateChart(workouts, filterValue) {
       sw.style.display = "none";
     }
   }
-  canvas.style.display = "block";
-  hint.style.display = "none";
-
   const chartData = [...workouts].reverse();
   const labels = chartData.map((w) => formatDate(w.date));
   const metricIsTime = dualMetric && _metricFor(workouts[0].exercise) === "time";
@@ -1542,7 +1526,15 @@ function updateChart(workouts, filterValue) {
   // Якщо більшість записів цієї вправи мають додаткову вагу — це вправа з вагою
   const isWeighted = !isRunning && workouts.length > 0
     && workouts.filter(w => hasAddedWeight(w.count)).length > workouts.length / 2;
-  const dataPoints = chartData.map((w) => getChartValue(w.count, w.exercise));
+  // Одна вісь — одна величина. Раніше «12 (+16 кг)» малювалось як 16 поруч із «15» повторами.
+  // Вправа з вагою: лише вага, записи без ваги — розрив лінії.
+  // Звичайна вправа: лише повтори, і в записах з вагою теж.
+  const dataPoints = chartData.map((w) => {
+    if (isRunning) return getChartValue(w.count, w.exercise);
+    const weighted = hasAddedWeight(w.count);
+    if (isWeighted) return weighted ? getChartValue(w.count, w.exercise) : null;
+    return weighted ? parseValue(w.count) : getChartValue(w.count, w.exercise);
+  });
 
   // Знищуємо старий графік при зміні типу (бігові ↔ силові мають різні осі)
   if (myChartInstance) {
@@ -1550,14 +1542,14 @@ function updateChart(workouts, filterValue) {
     myChartInstance = null;
   }
 
-  const style = getComputedStyle(document.body);
-  const textColor = style.getPropertyValue("--text-muted").trim() || "#888";
-  const gridColor = style.getPropertyValue("--border").trim() || "rgba(255,255,255,0.1)";
-  const highlightColor = style.getPropertyValue("--accent").trim() || "#6366f1";
+  // Одна точка — не динаміка: картку не показуємо, результат і так у журналі
+  if (dataPoints.filter((v) => v !== null && !isNaN(v)).length < 2) {
+    chartCard.hidden = true;
+    return;
+  }
 
-  let gradient = ctx.createLinearGradient(0, 0, 0, 400);
-  gradient.addColorStop(0, "rgba(99, 102, 241, 0.5)");
-  gradient.addColorStop(1, "rgba(99, 102, 241, 0.0)");
+  const { textColor, gridColor, accent, surface, tooltipBg, font } = _chartTheme();
+  const highlightColor = accent;
 
   myChartInstance = new Chart(ctx, {
     type: "line",
@@ -1574,68 +1566,74 @@ function updateChart(workouts, filterValue) {
             return isRunning ? `Час: ${prettyName}` : `Динаміка: ${prettyName}`;
           })(),
           data: dataPoints,
+          // Лише лінія: без заливки, без згладжування (згладжена крива вигадувала піки між точками)
           borderColor: highlightColor,
-          backgroundColor: gradient,
-          borderWidth: 4,
-          pointBackgroundColor: "#fff",
-          pointBorderColor: highlightColor,
+          borderWidth: 2,
+          pointBackgroundColor: highlightColor,
+          pointBorderColor: surface,
           pointBorderWidth: 2,
-          pointRadius: 5,
-          pointHoverRadius: 7,
-          tension: 0.4,
-          // Вісь часу човника перевернута (менший час — вище), тож заливка
-          // до «origin» ішла від лінії ВГОРУ. "start" — до нижнього краю (найбільший час).
-          fill: isShuttle ? "start" : true,
+          pointRadius: dataPoints.length > 30 ? 0 : 4,
+          pointHoverRadius: 6,
+          pointHoverBorderColor: surface,
+          tension: 0,
+          fill: false,
+          spanGaps: true,
         },
       ],
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      interaction: { mode: "index", intersect: false },
       plugins: {
-        legend: {
-          labels: {
-            color: textColor,
-            font: { family: "Nunito", weight: "bold" },
-          },
-        },
+        legend: { display: false },
         tooltip: {
-          backgroundColor: "rgba(15, 23, 42, 0.9)",
-          titleFont: { family: "Nunito", size: 14 },
-          bodyFont: { family: "Nunito", size: 14 },
-          padding: 12,
-          cornerRadius: 12,
+          backgroundColor: tooltipBg,
+          titleColor: "#ffffff",
+          bodyColor: "#ffffff",
+          titleFont: { family: font, size: 13, weight: "600" },
+          bodyFont: { family: font, size: 13 },
+          padding: 10,
+          cornerRadius: 10,
+          displayColors: false,
           callbacks: isRunning ? {
             label: (ctx) => {
               const t = formatChartTime(ctx.parsed.y, isShuttle);
               return `Час: ${t}`;
             }
-          } : (isWeighted ? {
-            label: (ctx) => `Вага: ${ctx.parsed.y} кг`
-          } : undefined),
+          } : {
+            // Запис як є: «12 (+16 кг)», «15»
+            label: (ctx) => String(chartData[ctx.dataIndex]?.count ?? ctx.parsed.y),
+          },
         },
       },
       scales: {
         x: {
-          ticks: { color: textColor, font: { family: "Nunito" } },
-          grid: { color: gridColor, drawBorder: false },
-        },
-        y: {
           ticks: {
             color: textColor,
-            font: { family: "Nunito" },
+            font: { family: font, size: 11 },
+            maxRotation: 0,
+            autoSkipPadding: 16,
+            // На осі — день і місяць, повна дата — у підказці
+            callback: (v, i) => String(labels[i] || "").slice(0, 5),
+          },
+          grid: { display: false },
+          border: { display: false },
+        },
+        y: {
+          position: "right",
+          border: { display: false },
+          ticks: {
+            color: textColor,
+            font: { family: font, size: 11 },
+            maxTicksLimit: 6,
             callback: isRunning
               ? (val) => formatChartTime(val, isShuttle)
               : (isWeighted ? (val) => val + " кг" : undefined),
           },
-          grid: { color: gridColor, drawBorder: false, borderDash: [5, 5] },
+          grid: { color: gridColor },
           beginAtZero: !isRunning,
           reverse: isShuttle, // менший час = вище на графіку
-          title: isRunning
-            ? { display: true, text: isShuttle ? "Час (хв:сс.мс)" : "Час", color: textColor, font: { family: "Nunito", weight: "bold" } }
-            : (isWeighted
-                ? { display: true, text: "Вага (кг)", color: textColor, font: { family: "Nunito", weight: "bold" } }
-                : undefined),
         },
       },
     },
@@ -1646,11 +1644,8 @@ window.renderUI = () => {
   renderGlobalStats();
   renderSportStatus();
 
-  const filterType = document.getElementById("filterType");
-  const filterSub  = document.getElementById("filterSub");
-
-  const typeVal = filterType?.value || "";
-  const subVal  = (filterSub && filterSub.style.display !== "none") ? filterSub.value : "";
+  const typeVal = _fType;
+  const subVal = _fSub;
 
   let filterValue = "";
   if (typeVal) {
@@ -1667,7 +1662,7 @@ window.renderUI = () => {
 
   if (filteredWorkouts.length === 0) {
     requestAnimationFrame(() => {
-      container.innerHTML = '<div class="empty-state">Записів не знайдено</div>';
+      container.innerHTML = '<div class="empty">Записів не знайдено</div>';
       updateChart([], filterValue || "none");
     });
     return;
@@ -1684,112 +1679,181 @@ window.renderUI = () => {
       pbSet.add(w.id);
     }
   });
+  _pbSet = pbSet;
 
-  let timelineHTML = "";
-
-  // Рендер Таймлайну
+  // Журнал по місяцях: день · вправа й деталі · результат. Дотик — панель запису.
+  const filtered = filterValue && filterValue !== "none";
+  const months = new Map();
   filteredWorkouts.forEach((w, index) => {
-    let diffHTML = "";
+    const key = (w.date || "").slice(0, 7);
+    if (!months.has(key)) months.set(key, []);
 
-    if (filterValue && filterValue !== "none" && index < filteredWorkouts.length - 1) {
-      let prevW = filteredWorkouts[index + 1];
-      let currentVal = getChartValue(w.count, w.exercise);
-      let prevVal = getChartValue(prevW.count, prevW.exercise);
-      let diff = Math.round((currentVal - prevVal) * 100) / 100;
+    // Зміна від попереднього — лише коли вибрано одну вправу.
+    // Попередній — того ж виду: з вагою порівнюється з вагою, без ваги — без ваги.
+    const diff = filtered
+      ? _diffInfo(w, filteredWorkouts.slice(index + 1).find((x) => _sameKind(w, x)))
+      : null;
 
-      if (isRunningExercise(w.exercise)) {
-        // Бігові: менше часу = краще = зелений
-        if (diff < 0) diffHTML = `<span class="diff-badge">${formatTimeDiff(diff)}</span>`;
-        else if (diff > 0) diffHTML = `<span class="diff-badge negative">${formatTimeDiff(diff)}</span>`;
-        else diffHTML = `<span class="diff-badge" style="background:var(--border); color:var(--text-muted);">Без змін</span>`;
-      } else {
-        if (diff > 0) diffHTML = `<span class="diff-badge">+${diff}</span>`;
-        else if (diff < 0) diffHTML = `<span class="diff-badge negative">${diff}</span>`;
-        else diffHTML = `<span class="diff-badge" style="background:var(--border); color:var(--text-muted);">Без змін</span>`;
-      }
-    }
+    const notes = [];
+    if (diff) notes.push(`<span class="${diff.kind ? "text-" + diff.kind : ""}">${escapeHTML(diff.text)}</span>`);
+    const rm = STRENGTH_1RM_EX.includes(w.exercise) ? calculate1RM(w.count, w.date) : 0;
+    if (rm > 0) notes.push(`1ПМ +${rm} кг`);
+    if (w.note) notes.push(escapeHTML(w.note));
+    if ((w.videoUrl && isAdmin) || w.resultUrl) notes.push(_LINK_ICON);
 
-    const safeEx = escapeHTML(w.exercise);
-    const safeCount = escapeHTML(w.count);
+    const [, , dd] = (w.date || "").split("-");
+    const wd = _weekdayShort(w.date);
 
-    const exLabel =
-      filterValue && filterValue !== "none" ? `` : `<div class="timeline-ex">${safeEx}</div>`;
-
-    let pbCrown = "";
-    if (pbSet.has(w.id)) {
-      let daysAgo = getDaysAgo(w.date);
-      let daysText = daysAgo === 0 ? "Сьогодні!" : `${daysAgo} дн. тому`;
-      pbCrown = `<div style="display: flex; flex-direction: column; align-items: center; justify-content: center; transform: translateY(-5px);">
-                           <span class="pb-crown" title="Особистий рекорд!" style="margin: 0;">${ICONS.crown}</span>
-                           <span style="font-size: 0.7rem; color: var(--highlight); font-weight: 900; margin-top: 2px; text-shadow: none; letter-spacing: 0.5px;">${daysText}</span>
-                       </div>`;
-    }
-
-    let noteIcon = w.note
-      ? `<span class="note-toggle" onclick="toggleNote('${w.id}')" title="Відкрити нотатку">${ICONS.note}</span>`
-      : "";
-    let safeNote = escapeHTML(w.note);
-    let noteHTML = w.note
-      ? `<div id="note-${w.id}" class="note-content">${safeNote}</div>`
-      : "";
-
-    let videoBtn =
-      w.videoUrl && isAdmin
-        ? `<a href="${w.videoUrl}" target="_blank" class="video-link-btn" title="Дивитися відео">${ICONS.video} Відео</a>`
-        : "";
-
-    let resultBtn =
-      w.resultUrl
-        ? `<a href="${w.resultUrl}" target="_blank" class="result-link-btn" title="Сторінка з результатом">${ICONS.bolt} Результат</a>`
-        : "";
-
-    const displayDate = formatDate(w.date);
-
-    let rmVal = calculate1RM(w.count, w.date);
-    let allowedEx = ["Підтягування", "Відтискання", "Бруси"];
-    let rmBadgeTimeline =
-      allowedEx.includes(w.exercise) && rmVal > 0
-        ? `<span style="font-size: 0.8rem; color: var(--success); margin-left: 8px; font-weight: 800; border: 1px dashed var(--success); padding: 2px 6px; border-radius: 8px; background: rgba(16, 185, 129, 0.1);" title="Теоретичний 1ПМ">${ICONS.bulb} +${rmVal} кг</span>`
-        : "";
-
-    timelineHTML += `
-            <div class="timeline-item">
-                <div class="timeline-dot"></div>
-                <div class="timeline-header">
-                    <span class="timeline-date">${ICONS.cal} ${displayDate}</span>
-                    ${
-                      isAdmin
-                        ? `
-                        <div>
-                            <button class="btn-edit" onclick="editEntry('${w.id}')">${ICONS.edit} Редаг.</button>
-                            <button class="btn-del" onclick="deleteEntry('${w.id}')">Видалити</button>
-                        </div>
-                    `
-                        : ""
-                    }
-                </div>
-                ${exLabel}
-                <div class="timeline-content" style="flex-wrap: wrap;">
-                    <div style="display: flex; justify-content: space-between; align-items: center; width: 100%;">
-                        <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 4px;">
-                            <span class="timeline-val">${safeCount}</span>
-                            ${rmBadgeTimeline}
-                            ${diffHTML}
-                            ${videoBtn}  ${resultBtn}  ${noteIcon}
-                        </div>
-                        <div style="font-size: 1.5rem;">${pbCrown}</div>
-                    </div>
-                    ${noteHTML}
-                </div>
-            </div>`;
+    months.get(key).push(`
+      <button type="button" class="row" data-entry="${w.id}">
+        <span class="row-day"><b>${dd ? parseInt(dd, 10) : "—"}</b><small>${wd}</small></span>
+        <span class="row-main">
+          <span class="row-src">${escapeHTML(w.exercise)}</span>
+          ${notes.length ? `<span class="row-note">${notes.join(" · ")}</span>` : ""}
+        </span>
+        <span class="row-amt">
+          <span class="tnum">${escapeHTML(w.count)}</span>
+          ${pbSet.has(w.id) ? '<span class="row-pb">рекорд</span>' : ""}
+        </span>
+      </button>`);
   });
 
-  // 🚀 МАГІЯ ОПТИМІЗАЦІЇ: Відкладаємо важкий рендер DOM і графіків до наступного кадру
+  let timelineHTML = "";
+  months.forEach((rows, key) => {
+    timelineHTML += `
+      <section class="month">
+        <div class="month-head">
+          <span class="month-name">${_monthTitle(key)}</span>
+          <span class="month-count">${rows.length} ${_pluralRecords(rows.length)}</span>
+        </div>
+        <div class="month-rows">${rows.join("")}</div>
+      </section>`;
+  });
+
+  // 🚀 Відкладаємо важкий рендер DOM і графіків до наступного кадру
   requestAnimationFrame(() => {
     container.innerHTML = timelineHTML;
     updateChart(filteredWorkouts, filterValue || "none");
   });
 };
+
+// ---- Журнал: допоміжне ----
+let _pbSet = new Set();
+const _LINK_ICON = '<svg class="row-link" viewBox="0 0 24 24" aria-label="є посилання"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg>';
+const _MONTHS = ["Січень", "Лютий", "Березень", "Квітень", "Травень", "Червень", "Липень", "Серпень", "Вересень", "Жовтень", "Листопад", "Грудень"];
+const _WD = ["нд", "пн", "вт", "ср", "чт", "пт", "сб"];
+
+function _monthTitle(key) {
+  const [y, m] = key.split("-").map(Number);
+  if (!y || !m) return "Без дати";
+  return y === new Date().getFullYear() ? _MONTHS[m - 1] : `${_MONTHS[m - 1]} ${y}`;
+}
+function _weekdayShort(dateStr) {
+  const p = (dateStr || "").split("-").map(Number);
+  if (p.length !== 3 || !p[0]) return "";
+  return _WD[new Date(p[0], p[1] - 1, p[2]).getDay()];
+}
+function _pluralRecords(n) {
+  const m = n % 100, m1 = n % 10;
+  if (m > 10 && m < 20) return "записів";
+  if (m1 === 1) return "запис";
+  if (m1 > 1 && m1 < 5) return "записи";
+  return "записів";
+}
+
+// Той самий вид запису: та ж вправа і та ж форма (з додатковою вагою або без)
+function _sameKind(a, b) {
+  return a.exercise === b.exercise && hasAddedWeight(a.count) === hasAddedWeight(b.count);
+}
+
+// Зміна відносно попереднього запису: для бігових менше часу — краще
+function _diffInfo(w, prevW) {
+  if (!prevW) return null;
+  const running = isRunningExercise(w.exercise) || _looksLikeTime(w.count);
+  // Підхід з вагою і без — різні величини, різниці немає.
+  // Раніше «15» після «12 (+16 кг)» давало «−1» (15 повторів мінус 16 кг).
+  const wa = !running && hasAddedWeight(w.count);
+  const wb = !running && hasAddedWeight(prevW.count);
+  if (wa !== wb) return null;
+  if (wa && wb) {
+    const kg = Math.round((getChartValue(w.count, w.exercise) - getChartValue(prevW.count, prevW.exercise)) * 100) / 100;
+    if (kg > 0) return { text: `+${kg} кг`, kind: "up" };
+    if (kg < 0) return { text: `${kg} кг`, kind: "down" };
+    // Вага та сама — порівнюємо повтори
+    const reps = parseValue(w.count) - parseValue(prevW.count);
+    if (reps > 0) return { text: "+" + reps, kind: "up" };
+    if (reps < 0) return { text: String(reps), kind: "down" };
+    return { text: "без змін", kind: "" };
+  }
+  const diff = Math.round((getChartValue(w.count, w.exercise) - getChartValue(prevW.count, prevW.exercise)) * 100) / 100;
+  if (isRunningExercise(w.exercise)) {
+    if (diff < 0) return { text: formatTimeDiff(diff), kind: "up" };
+    if (diff > 0) return { text: formatTimeDiff(diff), kind: "down" };
+    return { text: "без змін", kind: "" };
+  }
+  if (diff > 0) return { text: "+" + diff, kind: "up" };
+  if (diff < 0) return { text: String(diff), kind: "down" };
+  return { text: "без змін", kind: "" };
+}
+
+// Безпечне посилання: лише http(s)
+function _safeUrl(u) {
+  try {
+    const url = new URL(String(u));
+    return url.protocol === "https:" || url.protocol === "http:" ? url.href : "";
+  } catch (e) {
+    return "";
+  }
+}
+
+// Панель запису: деталі, а власнику — «Редагувати» і «Видалити»
+function openWorkoutSheet(id) {
+  const w = allWorkouts.find((x) => x.id === id);
+  if (!w) return;
+  // Попередній запис тієї ж вправи (журнал відсортований від нових)
+  const i = allWorkouts.indexOf(w);
+  const prev = allWorkouts.slice(i + 1).find((x) => _sameKind(w, x));
+  const diff = _diffInfo(w, prev);
+  const rm = STRENGTH_1RM_EX.includes(w.exercise) ? calculate1RM(w.count, w.date) : 0;
+  const video = isAdmin ? _safeUrl(w.videoUrl) : "";
+  const result = _safeUrl(w.resultUrl);
+
+  const rows = [
+    ["Дата", escapeHTML(formatDate(w.date)) + (_weekdayShort(w.date) ? ", " + _weekdayShort(w.date) : "")],
+    _pbSet.has(w.id) ? ["Особистий рекорд", "так, на свій час"] : null,
+    diff && prev ? ["Від попереднього", `<span class="${diff.kind ? "text-" + diff.kind : ""}">${escapeHTML(diff.text)}</span> <span class="muted">(${escapeHTML(prev.count)}, ${escapeHTML(formatDate(prev.date))})</span>`] : null,
+    rm > 0 ? ["Теоретичний 1ПМ", `+${rm} кг`] : null,
+    w.note ? ["Нотатка", escapeHTML(w.note)] : null,
+    video ? ["Відео", `<a href="${escapeHTML(video)}" target="_blank" rel="noopener" class="link-btn">Відкрити</a>`] : null,
+    result ? ["Результат", `<a href="${escapeHTML(result)}" target="_blank" rel="noopener" class="link-btn">Відкрити</a>`] : null,
+  ].filter(Boolean);
+
+  document.getElementById("entrySheetBody").innerHTML = `
+    <div class="ent-val tnum">${escapeHTML(w.count)}</div>
+    <dl class="ent-meta">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>`;
+
+  const foot = document.getElementById("entrySheetFoot");
+  foot.hidden = !isAdmin;
+  foot.innerHTML = isAdmin
+    ? `<button type="button" class="btn btn-danger" data-act="del">Видалити</button>
+       <button type="button" class="btn btn-secondary" data-act="edit">Редагувати</button>`
+    : "";
+  foot.onclick = (e) => {
+    const act = e.target.closest("[data-act]")?.dataset.act;
+    if (act === "edit") window.editEntry(id); // відкриє панель редагування замість цієї
+    if (act === "del") {
+      window.closeSheet?.();
+      window.deleteEntry(id);
+    }
+  };
+
+  window.openSheet?.("entrySheet", w.exercise);
+}
+
+document.getElementById("timelineContainer")?.addEventListener("click", (e) => {
+  const row = e.target.closest("[data-entry]");
+  if (row) openWorkoutSheet(row.dataset.entry);
+});
 
 // === РОЗУМНЕ ЗАВАНТАЖЕННЯ (ПАГІНАЦІЯ) ===
 let workoutLimit = 50; // Скільки записів вантажимо за раз
@@ -2116,12 +2180,19 @@ function clearForm() {
   if (DOM.oneRmContainer) DOM.oneRmContainer.style.display = "none";
 }
 
-// Кнопка скасування редагування
-DOM.cancelEditBtn?.addEventListener("click", () => {
+// Скасувати редагування: форма знову для нового запису (панель лишається відкритою —
+// її закриває той, хто викликав, якщо треба)
+function cancelRecordEdit() {
   editingId = null;
-  DOM.saveBtn.innerText = "Зберегти трофей";
+  DOM.saveBtn.innerText = "Зберегти рекорд";
   DOM.cancelEditBtn.style.display = "none";
+  const title = document.getElementById("recordSheetTitle");
+  if (title) title.textContent = "Новий рекорд";
   clearForm();
+}
+DOM.cancelEditBtn?.addEventListener("click", () => {
+  cancelRecordEdit();
+  window.closeSheet?.();
 });
 
 // НОВА ФУНКЦІЯ РЕДАГУВАННЯ (Оптимізована)
@@ -2221,10 +2292,16 @@ window.editEntry = (id) => {
   }
 
   DOM.saveBtn.innerText = "Оновити запис";
-  DOM.cancelEditBtn.style.display = "block";
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  DOM.cancelEditBtn.style.display = "flex";
+  window.openSheet?.("recordSheet", "Редагування рекорду");
 
   update1RM();
+};
+
+// «+» → Рекорд: завжди чиста форма нового запису
+window.openRecordSheet = () => {
+  if (editingId) cancelRecordEdit();
+  window.openSheet?.("recordSheet", "Новий рекорд");
 };
 
 // === 1. THE BUILDER: Валідація та збір даних з форми ===
@@ -2671,13 +2748,10 @@ document.getElementById("saveBtn").addEventListener("click", async () => {
       editingId,
     );
 
-    // 4. Очищуємо UI
-    if (editingId) {
-      editingId = null;
-      document.getElementById("saveBtn").innerText = "Зберегти трофей";
-      document.getElementById("cancelEditBtn").style.display = "none";
-    }
-    clearForm();
+    // 6. Очищуємо UI і закриваємо панель
+    if (editingId) cancelRecordEdit();
+    else clearForm();
+    window.closeSheet?.();
 
     document.getElementById("status").innerText = "Рекорд збережено 🏆";
     showToast("Збережено: " + exerciseName + " — " + finalResult +
@@ -2700,21 +2774,7 @@ document.getElementById("saveBtn").addEventListener("click", async () => {
   }
 });
 
-// ЕКСПОРТ
-document.getElementById("exportBtn").addEventListener("click", () => {
-  if (!isAdmin || allWorkouts.length === 0) return;
-  let csvContent = "Дата,Вправа,Результат\n";
-  allWorkouts.forEach((w) => {
-    csvContent += `"${w.date}","${w.exercise}","${w.count}"\n`;
-  });
-  const blob = new Blob(["\uFEFF" + csvContent], {
-    type: "text/csv;charset=utf-8;",
-  });
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(blob);
-  link.download = `Рекорди_${new Date().toISOString().split("T")[0]}.csv`;
-  link.click();
-});
+// Резервна копія CSV — у бічному меню: «Експорт рекордів» (showExportModal)
 
 // === БЕЗПЕЧНЕ ВИДАЛЕННЯ (Атомарна транзакція) ===
 window.deleteEntry = async (id) => {
@@ -3001,13 +3061,17 @@ function calculateSobriety() {
   const alc = getDiff(alcoholStart);
   const smk = getDiff(smokingStart);
 
+  const days = (n) => {
+    const m = Math.abs(n) % 100, m1 = m % 10;
+    const w = m > 10 && m < 20 ? "днів" : m1 > 1 && m1 < 5 ? "дні" : m1 === 1 ? "день" : "днів";
+    return `${n.toLocaleString("uk-UA")} ${w}`;
+  };
+
   document.getElementById("soberAlcohol").innerText = alc.detailed;
-  document.getElementById("soberAlcoholDays").innerText =
-    `(Всього: ${alc.total} дн)`;
+  document.getElementById("soberAlcoholDays").innerText = days(alc.total);
 
   document.getElementById("soberSmoking").innerText = smk.detailed;
-  document.getElementById("soberSmokingDays").innerText =
-    `(Всього: ${smk.total} дн)`;
+  document.getElementById("soberSmokingDays").innerText = days(smk.total);
 }
 
 calculateExperience();
@@ -3204,26 +3268,22 @@ window.autofillWeightForm = (force) => {
     });
   }
 
-  // Зріст
+  // Зріст — з останнього запису, де він є
   const heightEl = document.getElementById("userHeight");
-  if (heightEl && (force || !heightEl.value) && last.height && parseFloat(last.height) > 0) {
-    heightEl.value = parseFloat(last.height);
-    localStorage.setItem("userHeight", last.height);
+  const hRec = allWeights.find((w) => parseFloat(w.height) > 0);
+  if (heightEl && (force || !heightEl.value) && hRec) {
+    heightEl.value = parseFloat(hRec.height);
+    localStorage.setItem("userHeight", hRec.height);
   }
 
-  // Вага тіла
+  // Вага тіла — з найсвіжішого зважування (раніше бралась із запису з замірами, тобто могла бути старою)
   const weightEl = document.getElementById("weightValue");
-  if (weightEl && (force || !weightEl.value) && last.weight && parseFloat(last.weight) > 0) {
-    weightEl.value = parseFloat(last.weight);
+  const wRec = allWeights.find((w) => parseFloat(w.weight) > 0);
+  if (weightEl && (force || !weightEl.value) && wRec) {
+    weightEl.value = parseFloat(wRec.weight);
   }
 };
 
-// Викликаємо при перемиканні на вкладку "Вага"
-document.querySelectorAll('.nav-btn[data-tab="tab-weight"]').forEach((btn) => {
-  btn.addEventListener("click", () => {
-    setTimeout(() => { if (window.autofillWeightForm) window.autofillWeightForm(true); }, 50);
-  });
-});
 // Збереження нової ваги
 const saveWeightBtn = document.getElementById("saveWeightBtn");
 if (saveWeightBtn) {
@@ -3234,21 +3294,37 @@ if (saveWeightBtn) {
     const weight = parseFloat(document.getElementById("weightValue").value);
     const heightVal = document.getElementById("userHeight").value;
 
-    // Збираємо заміри тіла
+    // Число з поля або 0, якщо порожньо
+    const num = (id) => {
+      const v = parseFloat(String(document.getElementById(id)?.value || "").replace(",", "."));
+      return v > 0 ? v : 0;
+    };
+    // Заміри тіла. У документ потрапляють лише заповнені поля:
+    // раніше порожні писались нулями (height: 0, neck: 0…) у кожен запис.
     const measurements = {
-      neck: parseFloat(document.getElementById("mNeck").value) || 0,
-      shoulders: parseFloat(document.getElementById("mShoulders").value) || 0,
-      chest: parseFloat(document.getElementById("mChest").value) || 0,
-      waist: parseFloat(document.getElementById("mWaist").value) || 0,
-      bicep: parseFloat(document.getElementById("mBicep").value) || 0,
-      thigh: parseFloat(document.getElementById("mThigh").value) || 0,
-      calf: parseFloat(document.getElementById("mCalf").value) || 0,
-      forearm: parseFloat(document.getElementById("mForearm").value) || 0,
+      neck: num("mNeck"),
+      shoulders: num("mShoulders"),
+      chest: num("mChest"),
+      waist: num("mWaist"),
+      bicep: num("mBicep"),
+      thigh: num("mThigh"),
+      calf: num("mCalf"),
+      forearm: num("mForearm"),
+      height: num("userHeight"),
     };
     // Приватні — НЕ в публічний документ
     const priv = {
-      penisLength: parseFloat(document.getElementById("mPenisLength")?.value) || 0,
-      penisGirth: parseFloat(document.getElementById("mPenisGirth")?.value) || 0,
+      penisLength: num("mPenisLength"),
+      penisGirth: num("mPenisGirth"),
+    };
+    // Новий запис: лише заповнене. Редагування: очищене поле видаляється з документа.
+    const pick = (obj, editing) => {
+      const out = {};
+      Object.entries(obj).forEach(([k, v]) => {
+        if (v > 0) out[k] = v;
+        else if (editing) out[k] = deleteField();
+      });
+      return out;
     };
 
     if (heightVal) localStorage.setItem("userHeight", heightVal);
@@ -3261,28 +3337,33 @@ if (saveWeightBtn) {
     try {
       document.getElementById("status").innerText = "Збереження даних тіла...";
 
+      const editing = !!_editingWeightId;
       const dataToWrite = {
         date: date,
         weight: weight,
-        height: parseFloat(heightVal) || 0,
-        ...measurements,
+        ...pick(measurements, editing),
         updatedAt: Date.now(),
       };
 
       let savedId;
-      if (_editingWeightId) {
+      if (editing) {
         // Режим редагування — оновлюємо існуючий запис.
+        // Форма заповнена з плоских полів або старого вкладеного measurements —
+        // тепер усе плоско, тож вкладений об'єкт прибираємо (інакше очищене поле поверталось би з нього).
         // Заодно прибираємо приватні поля, якщо вони лишились у старому документі.
         savedId = _editingWeightId;
         await setDoc(doc(db, "weight", savedId), {
           ...dataToWrite,
+          measurements: deleteField(),
           penisLength: deleteField(),
           penisGirth: deleteField(),
         }, { merge: true });
         _editingWeightId = null;
         const saveBtn2 = document.getElementById("saveWeightBtn");
-        if (saveBtn2) { saveBtn2.textContent = "Зберегти дані тіла"; saveBtn2.style.background = ""; }
+        if (saveBtn2) saveBtn2.textContent = "Зберегти дані тіла";
         document.getElementById("cancelWeightEditBtn")?.remove();
+        const wTitle = document.getElementById("weightSheetTitle");
+        if (wTitle) wTitle.textContent = "Вага й заміри";
       } else {
         // Новий запис
         const ref = await addDoc(weightColRef, { ...dataToWrite, createdAt: Date.now() });
@@ -3293,7 +3374,7 @@ if (saveWeightBtn) {
       if (priv.penisLength > 0 || priv.penisGirth > 0 || _privWeights[savedId]) {
         try {
           await setDoc(doc(db, "weight_private", savedId),
-            { ...priv, date: date, updatedAt: Date.now() }, { merge: true });
+            { ...pick(priv, !!_privWeights[savedId]), date: date, updatedAt: Date.now() }, { merge: true });
         } catch (e) {
           console.warn("weight_private save:", e);
           if (e && e.code === "permission-denied") {
@@ -3321,6 +3402,7 @@ if (saveWeightBtn) {
         document.getElementById(id).value = "";
       });
 
+      window.closeSheet?.();
       document.getElementById("status").innerText = "Дані тіла оновлено ⚖️";
       setTimeout(() => {
         document.getElementById("status").innerText = "Хмара синхронізована ✅";
@@ -3387,33 +3469,39 @@ window.editWeightEntry = (id) => {
 
   // Показуємо кнопку "Скасувати" і міняємо текст кнопки збереження
   const saveBtn = document.getElementById("saveWeightBtn");
-  if (saveBtn) {
-    saveBtn.textContent = "💾 Оновити запис";
-    saveBtn.style.background = "linear-gradient(135deg, #f59e0b, #d97706)";
-  }
+  if (saveBtn) saveBtn.textContent = "Оновити запис";
 
   let cancelBtn = document.getElementById("cancelWeightEditBtn");
   if (!cancelBtn) {
     cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
     cancelBtn.id = "cancelWeightEditBtn";
-    cancelBtn.className = "btn-outline-accent";
-    cancelBtn.textContent = "✕ Скасувати редагування";
-    cancelBtn.style.marginTop = "8px";
+    cancelBtn.className = "btn btn-secondary btn-block";
+    cancelBtn.textContent = "Скасувати редагування";
     cancelBtn.addEventListener("click", () => {
-      _editingWeightId = null;
-      if (saveBtn) {
-        saveBtn.textContent = "Зберегти дані тіла";
-        saveBtn.style.background = "";
-      }
-      cancelBtn.remove();
-      // Відновлюємо автозаповнення
-      if (window.autofillWeightForm) window.autofillWeightForm(true);
+      cancelWeightEdit();
+      window.closeSheet?.();
     });
     saveBtn?.parentNode?.insertBefore(cancelBtn, saveBtn.nextSibling);
   }
 
-  // Прокрутка до форми
-  document.getElementById("weightAdminPanel")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  window.openSheet?.("weightSheet", "Редагування заміру");
+};
+
+// Вийти з редагування ваги: форма знову для нового запису з останніми замірами
+function cancelWeightEdit() {
+  _editingWeightId = null;
+  const saveBtn = document.getElementById("saveWeightBtn");
+  if (saveBtn) saveBtn.textContent = "Зберегти дані тіла";
+  document.getElementById("cancelWeightEditBtn")?.remove();
+  if (window.autofillWeightForm) window.autofillWeightForm(true);
+}
+
+// «+» → Вага: нова вага, поля замірів — з останнього запису
+window.openWeightSheet = () => {
+  if (_editingWeightId) cancelWeightEdit();
+  else if (window.autofillWeightForm) window.autofillWeightForm(true);
+  window.openSheet?.("weightSheet", "Вага й заміри");
 };
 
 // === РОЗУМНЕ ЗАВАНТАЖЕННЯ ВАГИ (ПАГІНАЦІЯ) ===
@@ -3461,90 +3549,49 @@ let weightHTML = "";
 function renderWeightUI() {
   const container = document.getElementById("weightTimelineContainer");
   if (!container) return;
-  container.innerHTML = "";
 
-  // Логіка ІМТ (BMI)
-  const bmiContainer = document.getElementById("bmiContainer");
-  if (bmiContainer) {
-    if (allWeights.length > 0) {
-      const latestWeight = parseFloat(allWeights[0].weight) || 0;
-      const heightCm = parseFloat(localStorage.getItem("userHeight"));
-
-      if (
-        !isNaN(heightCm) &&
-        heightCm >= 30 &&
-        heightCm <= 300 &&
-        latestWeight > 0
-      ) {
-        const heightM = heightCm / 100;
-        const bmi = (latestWeight / (heightM * heightM)).toFixed(1);
-        let category = "";
-        let bClass = "";
-        if (bmi < 18.5) {
-          category = "Недостатня вага";
-          bClass = "bmi-warn";
-        } else if (bmi < 25) {
-          category = "Норма";
-          bClass = "bmi-normal";
-        } else if (bmi < 30) {
-          category = "Зайва вага";
-          bClass = "bmi-warn";
-        } else {
-          category = "Ожиріння";
-          bClass = "bmi-danger";
-        }
-
-        bmiContainer.innerHTML = `<div class="bmi-badge ${bClass}">ІМТ: ${bmi} (${category})</div>`;
-        document.getElementById("userHeight").value = heightCm;
-      } else {
-        bmiContainer.innerHTML = `<div style="font-size:0.85rem; color:var(--text-muted);">Вкажіть зріст у панелі вище, щоб побачити ІМТ</div>`;
-      }
-    } else {
-      bmiContainer.innerHTML = "";
-    }
-  }
+  _renderWeightSummary();
 
   if (allWeights.length === 0) {
-    container.innerHTML =
-      '<div class="empty-state">Ще немає записів ваги. Час зважитися!</div>';
+    container.innerHTML = '<div class="empty">Ще немає записів ваги. Час зважитися!</div>';
     updateWeightChart();
     return;
   }
 
-  let weightHTML = ""; // Коробка для ваги
-
+  // Журнал по місяцях: день · заміри · вага й зміна
+  const months = new Map();
   allWeights.forEach((w, index) => {
-    let diffHTML = "";
-    if (index < allWeights.length - 1) {
-      let prevW = allWeights[index + 1];
-      let diff = Math.round((w.weight - prevW.weight) * 10) / 10;
-      if (diff > 0)
-        diffHTML = `<span class="diff-badge negative">+${diff} кг</span>`;
-      else if (diff < 0)
-        diffHTML = `<span class="diff-badge">${diff} кг</span>`;
-      else
-        diffHTML = `<span class="diff-badge" style="background:var(--border); color:var(--text-muted);">Без змін</span>`;
-    }
-
-    const displayDate = formatDate(w.date);
-
-    weightHTML += `
-            <div class="timeline-item">
-                <div class="timeline-dot" style="background: var(--highlight); border-color: var(--bg-color); box-shadow: 0 0 10px var(--highlight);"></div>
-                <div class="timeline-header">
-                    <span class="timeline-date">${ICONS.cal} ${displayDate}</span>
-                    <div style="display:flex;gap:6px">
-                      ${isAdmin ? `<button class="btn-edit" onclick="editWeightEntry('${w.id}')">✎ Редаг.</button>` : ""}
-                      ${isAdmin ? `<button class="btn-del" onclick="deleteWeightEntry('${w.id}')">Видалити</button>` : ""}
-                    </div>
-                </div>
-                <div class="timeline-content">
-                    <span class="timeline-val">${w.weight} <span style="font-size: 1rem; color: var(--text-muted);">кг</span> ${diffHTML}</span>
-                </div>
-            </div>`;
+    const key = (w.date || "").slice(0, 7);
+    if (!months.has(key)) months.set(key, []);
+    const d = _weightDiff(w, allWeights[index + 1]);
+    const meas = _measSummary(w);
+    const [, , dd] = (w.date || "").split("-");
+    months.get(key).push(`
+      <button type="button" class="row" data-weight="${w.id}">
+        <span class="row-day"><b>${dd ? parseInt(dd, 10) : "—"}</b><small>${_weekdayShort(w.date)}</small></span>
+        <span class="row-main">
+          <span class="row-src">Зважування</span>
+          ${meas ? `<span class="row-note">${meas}</span>` : ""}
+        </span>
+        <span class="row-amt">
+          <span class="tnum">${_kg(w.weight)} кг</span>
+          ${d ? `<span class="row-diff tnum ${d.cls}">${d.text}</span>` : ""}
+        </span>
+      </button>`);
   });
 
-  container.innerHTML = weightHTML; // Вставляємо все за один раз
+  let html = "";
+  months.forEach((rows, key) => {
+    html += `
+      <section class="month">
+        <div class="month-head">
+          <span class="month-name">${_monthTitle(key)}</span>
+          <span class="month-count">${rows.length} ${_pluralRecords(rows.length)}</span>
+        </div>
+        <div class="month-rows">${rows.join("")}</div>
+      </section>`;
+  });
+  container.innerHTML = html;
 
   // Викликаємо оновлення залежних елементів
   renderUI();
@@ -3552,87 +3599,201 @@ function renderWeightUI() {
   updateWeightChart();
 }
 
+// ---- Вага: допоміжне ----
+const MEAS_LABELS = {
+  neck: "Шия", shoulders: "Плечі", chest: "Груди", waist: "Талія",
+  bicep: "Біцепс", thigh: "Стегно", calf: "Гомілка", forearm: "Передпліччя",
+};
+const _kg = (v) => (Math.round((parseFloat(v) || 0) * 10) / 10).toLocaleString("uk-UA");
+
+// Зміна ваги: набір — червоним, скидання — зеленим (як і раніше)
+function _weightDiff(w, prevW) {
+  if (!prevW) return null;
+  const diff = Math.round((w.weight - prevW.weight) * 10) / 10;
+  if (diff > 0) return { text: `+${_kg(diff)} кг`, cls: "text-down", diff };
+  if (diff < 0) return { text: `−${_kg(-diff)} кг`, cls: "text-up", diff };
+  return { text: "без змін", cls: "muted", diff };
+}
+
+// «талія 84 · груди 100 · +2» — перші заміри в рядку журналу
+function _measSummary(w) {
+  const parts = BODY_KEYS
+    .map((k) => [k, _measVal(w, k)])
+    .filter(([, v]) => v > 0);
+  if (!parts.length) return "";
+  const shown = parts.slice(0, 2).map(([k, v]) => `${MEAS_LABELS[k].toLowerCase()} ${v}`);
+  if (parts.length > 2) shown.push(`ще ${parts.length - 2}`);
+  return shown.join(" · ");
+}
+
+function _renderWeightSummary() {
+  const now = document.getElementById("weightNow");
+  const sub = document.getElementById("weightNowSub");
+  const box = document.getElementById("bmiContainer");
+  if (!now || !sub || !box) return;
+
+  if (allWeights.length === 0) {
+    now.textContent = "—";
+    sub.textContent = isAdmin ? "Додай першу вагу: кнопка «+» → Вага" : "";
+    box.hidden = true;
+    return;
+  }
+
+  const latest = allWeights[0];
+  const d = _weightDiff(latest, allWeights[1]);
+  now.textContent = `${_kg(latest.weight)} кг`;
+  sub.innerHTML = (d ? `<span class="${d.cls}">${d.text}</span> від ${escapeHTML(formatDate(allWeights[1].date))} · ` : "") +
+    escapeHTML(formatDate(latest.date));
+
+  // ІМТ і межі за завантажені записи
+  const heightCm = parseFloat(localStorage.getItem("userHeight"));
+  let bmiCell;
+  if (!isNaN(heightCm) && heightCm >= 30 && heightCm <= 300 && latest.weight > 0) {
+    const bmi = latest.weight / Math.pow(heightCm / 100, 2);
+    const [cat, cls] =
+      bmi < 18.5 ? ["Недостатня вага", "text-warn"]
+      : bmi < 25 ? ["Норма", "text-up"]
+      : bmi < 30 ? ["Зайва вага", "text-warn"]
+      : ["Ожиріння", "text-down"];
+    bmiCell = `<div class="stat-value tnum">${bmi.toFixed(1).replace(".", ",")}</div><div class="stat-sub ${cls}">${cat}</div>`;
+    const h = document.getElementById("userHeight");
+    if (h && !h.value) h.value = heightCm;
+  } else {
+    bmiCell = `<div class="stat-value">—</div><div class="stat-sub">вкажи зріст</div>`;
+  }
+  let min = allWeights[0], max = allWeights[0];
+  allWeights.forEach((w) => {
+    if (w.weight < min.weight) min = w;
+    if (w.weight > max.weight) max = w;
+  });
+  box.hidden = false;
+  box.innerHTML = `
+    <div class="stat"><div class="stat-label">ІМТ</div>${bmiCell}</div>
+    <div class="stat"><div class="stat-label">Мінімум</div><div class="stat-value tnum">${_kg(min.weight)}</div><div class="stat-sub tnum">${escapeHTML(formatDate(min.date))}</div></div>
+    <div class="stat"><div class="stat-label">Максимум</div><div class="stat-value tnum">${_kg(max.weight)}</div><div class="stat-sub tnum">${escapeHTML(formatDate(max.date))}</div></div>`;
+}
+
+// Панель зважування: вага, зміна, зріст і заміри; власнику — редагувати/видалити
+function openWeightEntrySheet(id) {
+  const i = allWeights.findIndex((x) => x.id === id);
+  if (i < 0) return;
+  const w = allWeights[i];
+  const d = _weightDiff(w, allWeights[i + 1]);
+  const rows = [
+    ["Дата", escapeHTML(formatDate(w.date)) + (_weekdayShort(w.date) ? ", " + _weekdayShort(w.date) : "")],
+    d ? ["Від попереднього", `<span class="${d.cls}">${d.text}</span>`] : null,
+    w.height > 0 ? ["Зріст", `${w.height} см`] : null,
+    ...BODY_KEYS.filter((k) => _measVal(w, k) > 0).map((k) => [MEAS_LABELS[k], `${_measVal(w, k)} см`]),
+  ].filter(Boolean);
+
+  document.getElementById("entrySheetBody").innerHTML = `
+    <div class="ent-val tnum">${_kg(w.weight)} кг</div>
+    <dl class="ent-meta">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>`;
+
+  const foot = document.getElementById("entrySheetFoot");
+  foot.hidden = !isAdmin;
+  foot.innerHTML = isAdmin
+    ? `<button type="button" class="btn btn-danger" data-act="del">Видалити</button>
+       <button type="button" class="btn btn-secondary" data-act="edit">Редагувати</button>`
+    : "";
+  foot.onclick = (e) => {
+    const act = e.target.closest("[data-act]")?.dataset.act;
+    if (act === "edit") window.editWeightEntry(id); // відкриє форму замість цієї панелі
+    if (act === "del") {
+      window.closeSheet?.();
+      window.deleteWeightEntry(id);
+    }
+  };
+  window.openSheet?.("entrySheet", "Зважування");
+}
+
+document.getElementById("weightTimelineContainer")?.addEventListener("click", (e) => {
+  const row = e.target.closest("[data-weight]");
+  if (row) openWeightEntrySheet(row.dataset.weight);
+});
+
 // Побудова графіка маси тіла
 function updateWeightChart() {
   const canvas = document.getElementById("weightChart");
   if (!canvas) return;
   const ctx = canvas.getContext("2d");
+  canvas.closest(".chart-card")?.toggleAttribute("hidden", allWeights.length < 2);
 
   const chartData = [...allWeights].reverse();
-  const labels = chartData.map((w) => w.date);
+  const labels = chartData.map((w) => formatDate(w.date));
   const dataPoints = chartData.map((w) => w.weight);
 
-  // 🚀 ОПТИМІЗАЦІЯ: Оновлюємо дані, якщо графік вже є
+  // Оновлюємо дані, якщо графік вже є
   if (weightChartInstance) {
     weightChartInstance.data.labels = labels;
     weightChartInstance.data.datasets[0].data = dataPoints;
-    weightChartInstance.update(); // Плавна анімація коливань ваги
-  } else {
-    // Створюємо вперше
-    const style = getComputedStyle(document.body);
-    const textColor = style.getPropertyValue("--text-muted").trim() || "#888";
-    const gridColor =
-      style.getPropertyValue("--border").trim() || "rgba(255,255,255,0.1)";
-    const highlightColor =
-      style.getPropertyValue("--highlight").trim() || "#f59e0b";
-
-    let gradient = ctx.createLinearGradient(0, 0, 0, 400);
-    gradient.addColorStop(0, "rgba(245, 158, 11, 0.5)");
-    gradient.addColorStop(1, "rgba(245, 158, 11, 0.0)");
-
-    weightChartInstance = new Chart(ctx, {
-      type: "line",
-      data: {
-        labels: labels,
-        datasets: [
-          {
-            label: "Динаміка ваги (кг)",
-            data: dataPoints,
-            borderColor: highlightColor,
-            backgroundColor: gradient,
-            borderWidth: 4,
-            pointBackgroundColor: "#fff",
-            pointBorderColor: highlightColor,
-            pointBorderWidth: 2,
-            pointRadius: 5,
-            pointHoverRadius: 7,
-            tension: 0.4,
-            fill: true,
-          },
-        ],
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          legend: {
-            labels: {
-              color: textColor,
-              font: { family: "Nunito", weight: "bold" },
-            },
-          },
-          tooltip: {
-            backgroundColor: "rgba(15, 23, 42, 0.9)",
-            titleFont: { family: "Nunito", size: 14 },
-            bodyFont: { family: "Nunito", size: 14 },
-            padding: 12,
-            cornerRadius: 12,
-          },
-        },
-        scales: {
-          x: {
-            ticks: { color: textColor, font: { family: "Nunito" } },
-            grid: { color: gridColor, drawBorder: false },
-          },
-          y: {
-            ticks: { color: textColor, font: { family: "Nunito" } },
-            grid: { color: gridColor, drawBorder: false, borderDash: [5, 5] },
-            beginAtZero: false,
-          },
-        },
-      },
-    });
+    weightChartInstance.update();
+    return;
   }
+
+  const { textColor, gridColor, accent, surface, tooltipBg, font } = _chartTheme();
+
+  weightChartInstance = new Chart(ctx, {
+    type: "line",
+    data: {
+      labels: labels,
+      datasets: [
+        {
+          label: "Вага, кг",
+          data: dataPoints,
+          borderColor: accent,
+          borderWidth: 2,
+          pointBackgroundColor: accent,
+          pointBorderColor: surface,
+          pointBorderWidth: 2,
+          pointRadius: dataPoints.length > 30 ? 0 : 4,
+          pointHoverRadius: 6,
+          pointHoverBorderColor: surface,
+          tension: 0,
+          fill: false,
+        },
+      ],
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: "index", intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: tooltipBg,
+          titleColor: "#ffffff",
+          bodyColor: "#ffffff",
+          titleFont: { family: font, size: 13, weight: "600" },
+          bodyFont: { family: font, size: 13 },
+          padding: 10,
+          cornerRadius: 10,
+          displayColors: false,
+          callbacks: { label: (c) => `${_kg(c.parsed.y)} кг` },
+        },
+      },
+      scales: {
+        x: {
+          ticks: {
+            color: textColor,
+            font: { family: font, size: 11 },
+            maxRotation: 0,
+            autoSkipPadding: 16,
+            callback: (v, i) => String(weightChartInstance?.data.labels[i] ?? labels[i] ?? "").slice(0, 5),
+          },
+          grid: { display: false },
+          border: { display: false },
+        },
+        y: {
+          position: "right",
+          ticks: { color: textColor, font: { family: font, size: 11 }, maxTicksLimit: 6 },
+          grid: { color: gridColor },
+          border: { display: false },
+          beginAtZero: false,
+        },
+      },
+    },
+  });
 }
 
 function calculateExperience() {
@@ -3675,12 +3836,13 @@ function calculateExperience() {
   if (days > 0 || detailedText === "")
     detailedText += `${days} ${getWordForm(days, "день", "дні", "днів")}`;
 
+  // Велике число — дні, під ним — роки/місяці/дні і дата початку
   const expDetailedEl = document.getElementById("expDetailed");
   const expTotalEl = document.getElementById("expTotalDays");
 
   if (expDetailedEl && expTotalEl) {
-    expDetailedEl.innerText = detailedText.trim();
-    expTotalEl.innerText = `(Всього: ${diffDays} ${getWordForm(diffDays, "день", "дні", "днів")})`;
+    expDetailedEl.innerText = `${diffDays.toLocaleString("uk-UA")} ${getWordForm(diffDays, "день", "дні", "днів")}`;
+    expTotalEl.innerText = `${detailedText.trim()} · з 21.01.2023`;
   }
 }
 // ==========================================
@@ -3732,6 +3894,7 @@ if (document.getElementById("savePhotoBtn")) {
           createdAt: Date.now(),
         });
         document.getElementById("photoUrl").value = "";
+        window.closeSheet?.();
         document.getElementById("status").innerText = "Фото додано ✅";
       } catch (err) {
         if (err.code === "permission-denied") {
@@ -3812,54 +3975,55 @@ window.renderPhotos = () => {
     return;
   }
 
-  // Знімаємо клас сітки з головного контейнера, бо тепер у нас будуть групи
-  container.classList.remove("photo-grid");
-
   if (allPhotos.length === 0) {
-    container.innerHTML =
-      '<div class="empty-state">Ще немає жодного фото. Час додати перше!</div>';
+    container.innerHTML = '<div class="empty">Ще немає жодного фото. Додай перше: кнопка «+» → Фото.</div>';
     return;
   }
 
-  // 1. Групуємо всі фотографії по їхніх датах
-  const photosByDate = {};
-  const sortedDates = []; // Щоб зберегти правильний порядок від найновіших
-
+  // Групуємо за датою (фото вже відсортовані від найновіших)
+  const byDate = new Map();
   allPhotos.forEach((p) => {
-    if (!photosByDate[p.date]) {
-      photosByDate[p.date] = [];
-      sortedDates.push(p.date);
-    }
-    photosByDate[p.date].push(p);
+    if (!byDate.has(p.date)) byDate.set(p.date, []);
+    byDate.get(p.date).push(p);
   });
 
-  // 2. Будуємо HTML-код: Заголовок дати -> Сітка фотографій цієї дати
   let html = "";
-  sortedDates.forEach((dateStr) => {
+  byDate.forEach((photos, dateStr) => {
     html += `
-      <div class="photo-date-group">
-          <div class="photo-date-header">
-              ${ICONS.cal} ${formatDate(dateStr)}
-          </div>
-          <div class="photo-grid">`;
-
-    // Вставляємо всі фото, які належать до цієї дати
-    photosByDate[dateStr].forEach((p) => {
-      let directUrl = getDriveDirectLink(p.url);
-      html += `
-              <div class="photo-card">
-                  <img src="${directUrl}" alt="Progress Photo" loading="lazy" onclick="window.open('${p.url}', '_blank')" title="Відкрити оригінал на Диску">
-                  <button class="photo-del-btn" onclick="deletePhoto('${p.id}')" title="Видалити">✖</button>
-              </div>`;
-    });
-
-    html += `
-          </div>
-      </div>`;
+      <section class="photo-day">
+        <div class="month-head">
+          <span class="month-name">${escapeHTML(formatDate(dateStr))}</span>
+          <span class="month-count">${photos.length} фото</span>
+        </div>
+        <div class="photo-grid3">
+          ${photos.map((p) => {
+            const thumb = _safeUrl(getDriveDirectLink(p.url));
+            return `
+            <div class="photo-tile">
+              <button type="button" class="photo-open" data-photo-url="${escapeHTML(_safeUrl(p.url))}" aria-label="Відкрити оригінал на Диску">
+                ${thumb ? `<img src="${escapeHTML(thumb)}" alt="" loading="lazy" />` : ""}
+              </button>
+              <button type="button" class="photo-del" data-photo-del="${escapeHTML(p.id)}" aria-label="Видалити фото">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+              </button>
+            </div>`;
+          }).join("")}
+        </div>
+      </section>`;
   });
-
   container.innerHTML = html;
 };
+
+document.getElementById("photoGalleryContainer")?.addEventListener("click", (e) => {
+  const del = e.target.closest("[data-photo-del]");
+  if (del) {
+    window.deletePhoto(del.dataset.photoDel);
+    return;
+  }
+  const open = e.target.closest("[data-photo-url]");
+  if (open && open.dataset.photoUrl) window.open(open.dataset.photoUrl, "_blank", "noopener");
+});
+
 function renderBodyMap() {
   const container = document.getElementById("bodyMarkersContainer");
   const mapBox = document.getElementById("bodyMapCard");
@@ -3918,6 +4082,137 @@ function renderBodyMap() {
     }
   });
 }
+// === ДОДАВАННЯ: кнопка «+», її меню й нижні панелі з формами ===
+{
+  const fab = document.getElementById("addFab");
+  const menu = document.getElementById("addMenu");
+  const addScrim = document.getElementById("addScrim");
+  const sheetScrim = document.getElementById("sheetScrim");
+  const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // ---- Меню «+» ----
+  let menuTimer = null;
+  function setAddMenu(open) {
+    if (!fab || !menu) return;
+    clearTimeout(menuTimer);
+    fab.classList.toggle("open", open);
+    fab.setAttribute("aria-expanded", String(open));
+    fab.setAttribute("aria-label", open ? "Закрити" : "Додати запис");
+    addScrim?.classList.toggle("show", open);
+    if (open) {
+      menu.hidden = false;
+      requestAnimationFrame(() => menu.classList.add("show"));
+    } else {
+      menu.classList.remove("show");
+      menuTimer = setTimeout(() => { menu.hidden = true; }, reduceMotion ? 0 : 160);
+    }
+  }
+  window.closeAddMenu = () => setAddMenu(false);
+
+  fab?.addEventListener("click", () => setAddMenu(!fab.classList.contains("open")));
+  addScrim?.addEventListener("click", () => setAddMenu(false));
+
+  const OPEN_FORM = {
+    record: () => window.openRecordSheet?.(),
+    weight: () => window.openWeightSheet?.(),
+    photo: () => {
+      const d = document.getElementById("photoDate");
+      if (d && !d.value) d.valueAsDate = new Date();
+      window.openSheet("photoSheet");
+    },
+  };
+  menu?.querySelectorAll("[data-add]").forEach((item) => {
+    item.addEventListener("click", () => {
+      if (!isAdmin) return;
+      setAddMenu(false);
+      OPEN_FORM[item.dataset.add]?.();
+    });
+  });
+
+  // ---- Нижні панелі ----
+  let openEl = null;
+  let opener = null;
+  let seq = 0;
+
+  window.openSheet = (id, title) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    seq++;
+    if (openEl && openEl !== el) {
+      openEl.classList.remove("open");
+      openEl.hidden = true;
+    }
+    if (!openEl) opener = document.activeElement;
+    if (title) {
+      const t = el.querySelector(".sheet-title");
+      if (t) t.textContent = title;
+    }
+    openEl = el;
+    el.hidden = false;
+    const body = el.querySelector(".sheet-body");
+    if (body) body.scrollTop = 0;
+    sheetScrim?.classList.add("show");
+    document.body.classList.add("no-scroll");
+    requestAnimationFrame(() => el.classList.add("open"));
+    el.focus({ preventScroll: true });
+  };
+
+  window.closeSheet = () => {
+    if (!openEl) return;
+    const el = openEl;
+    const mySeq = ++seq;
+    openEl = null;
+    el.classList.remove("open");
+    sheetScrim?.classList.remove("show");
+    document.body.classList.remove("no-scroll");
+    setTimeout(() => {
+      if (mySeq === seq) el.hidden = true; // не встигли відкрити знову
+    }, reduceMotion ? 0 : 230);
+    if (opener && document.contains(opener)) opener.focus({ preventScroll: true });
+    opener = null;
+  };
+
+  document.querySelectorAll("[data-sheet-close]").forEach((b) => b.addEventListener("click", () => window.closeSheet()));
+  sheetScrim?.addEventListener("click", () => window.closeSheet());
+
+  // Свайп униз за ручку чи заголовок — закрити
+  document.querySelectorAll(".sheet").forEach((el) => {
+    let y0 = null;
+    let dy = 0;
+    el.querySelectorAll(".sheet-handle, .sheet-head").forEach((h) => {
+      h.addEventListener("touchstart", (e) => { y0 = e.touches[0].clientY; dy = 0; }, { passive: true });
+      h.addEventListener("touchmove", (e) => {
+        if (y0 === null) return;
+        dy = Math.max(0, e.touches[0].clientY - y0);
+        el.style.transform = dy ? "translateY(" + dy + "px)" : "";
+      }, { passive: true });
+      h.addEventListener("touchend", () => {
+        el.style.transform = "";
+        if (dy > 90) window.closeSheet();
+        y0 = null;
+        dy = 0;
+      });
+    });
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    if (openEl) window.closeSheet();
+    else if (fab?.classList.contains("open")) setAddMenu(false);
+  });
+
+  // Кнопку «+» бачить лише власник
+  window.setAddAvailable = (on) => {
+    if (fab) fab.hidden = !on;
+    document.body.classList.toggle("can-add", !!on);
+    if (!on) {
+      setAddMenu(false);
+      window.closeSheet();
+    }
+  };
+  window.setAddAvailable(isAdmin);
+}
+
 // === ЛОГІКА БІЧНОГО МЕНЮ ===
 {
   const menuTrigger = document.getElementById("menuTrigger");
@@ -3925,18 +4220,23 @@ function renderBodyMap() {
   const closeMenuBtn = document.getElementById("closeMenu");
   const menuOverlay = document.getElementById("menuOverlay");
 
+  // Затемнення під меню — клас «active» (його ж знімають кнопки входу, експорту й встановлення)
   if (menuTrigger && sideMenu && closeMenuBtn && menuOverlay) {
     function openMenu() {
       sideMenu.classList.add("open");
+      sideMenu.setAttribute("aria-hidden", "false");
       menuOverlay.classList.add("active");
       menuTrigger.classList.add("active");
+      menuTrigger.setAttribute("aria-expanded", "true");
       document.body.style.overflow = "hidden";
     }
 
     function closeMenu() {
       sideMenu.classList.remove("open");
+      sideMenu.setAttribute("aria-hidden", "true");
       menuOverlay.classList.remove("active");
       menuTrigger.classList.remove("active");
+      menuTrigger.setAttribute("aria-expanded", "false");
       document.body.style.overflow = "";
     }
 
@@ -3946,10 +4246,8 @@ function renderBodyMap() {
     closeMenuBtn.addEventListener("click", closeMenu);
     menuOverlay.addEventListener("click", closeMenu);
 
-    document.querySelectorAll(".side-menu__item").forEach((item) => {
-      if (item.id !== "musicToggle") {
-        item.addEventListener("click", closeMenu);
-      }
+    sideMenu.querySelectorAll(".drawer-row").forEach((item) => {
+      item.addEventListener("click", closeMenu);
     });
 
     document.addEventListener("keydown", (e) => {
