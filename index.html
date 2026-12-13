@@ -357,19 +357,15 @@
         </div>
         <div class="sheet-body">
           <div id="adminPanel" class="sheet-form">
-            <label for="exSelect">Вправа</label>
-            <select id="exSelect" onchange="uiLogic()">
-              <option value="Підтягування">Підтягування</option>
-              <option value="Відтискання">Відтискання</option>
-              <option value="Бруси">Бруси</option>
-              <option value="Біг">Біг (км)</option>
-              <option value="Спринт">Спринт (м)</option>
-              <option value="Човниковий біг">Човниковий біг</option>
-              <option value="custom">Інше...</option>
-            </select>
+            <!-- Вправа: пігулки (частіші — першими), свої вправи — після базових, «Інше…» — нова вправа -->
+            <div class="form-label" id="exPickLabel">Вправа</div>
+            <div class="ex-chips" id="exChips" role="radiogroup" aria-labelledby="exPickLabel"></div>
 
-            <input type="text" id="customEx" list="customExList" placeholder="Напр. Марш-кидок" autocomplete="off" aria-label="Назва вправи" />
-            <datalist id="customExList"></datalist>
+            <div id="customExBox" hidden>
+              <label for="customEx">Назва вправи</label>
+              <input type="text" id="customEx" placeholder="Напр. Марш-кидок" autocomplete="off" enterkeyhint="next" aria-autocomplete="list" aria-controls="customExSuggest" />
+              <div class="suggest-list" id="customExSuggest" role="listbox" aria-label="Раніше записані вправи" hidden></div>
+            </div>
 
             <label for="workoutDate">Дата</label>
             <input type="date" id="workoutDate" />
@@ -381,9 +377,9 @@
 
             <div id="countContainer">
               <label for="workoutCount">Результат (кількість)</label>
-              <input type="number" id="workoutCount" placeholder="0" min="0" inputmode="numeric" oninput="update1RM()" />
+              <input type="number" id="workoutCount" placeholder="0" min="0" inputmode="numeric" />
               <label for="addWeight">Додаткова вага, кг (необов'язково)</label>
-              <input type="number" id="addWeight" placeholder="0" min="0" step="0.5" inputmode="decimal" oninput="update1RM()" />
+              <input type="number" id="addWeight" placeholder="0" min="0" step="0.5" inputmode="decimal" />
               <div id="oneRmContainer">
                 Теоретичний максимум (1ПМ): <span id="oneRmValue">0</span> кг
               </div>
@@ -397,6 +393,7 @@
             <div id="timeContainer">
               <label for="runDistance">Відстань (км)</label>
               <input type="number" id="runDistance" placeholder="0" min="0" step="0.1" inputmode="decimal" />
+              <div class="quick-row" id="runQuick" data-for="runDistance" aria-label="Раніше бігав" hidden></div>
               <label for="runMin">Час (хв : сек)</label>
               <div class="time-inputs">
                 <input type="number" id="runMin" placeholder="Хв" min="0" inputmode="numeric" />
@@ -407,13 +404,15 @@
             <div id="sprintContainer">
               <label for="sprintDistance">Дистанція спринту (метри)</label>
               <input type="number" id="sprintDistance" placeholder="Напр. 100" min="0" inputmode="numeric" />
+              <div class="quick-row" id="sprintQuick" data-for="sprintDistance" aria-label="Раніше бігав" hidden></div>
               <label for="sprintSec">Час (секунди з мілісекундами)</label>
               <input type="number" id="sprintSec" placeholder="Напр. 12.5" min="0" step="0.1" inputmode="decimal" />
             </div>
 
             <div id="shuttleContainer">
               <label for="shuttleScheme">Схема (напр. 10×10м, 6×100м)</label>
-              <input type="text" id="shuttleScheme" placeholder="10×10м" />
+              <input type="text" id="shuttleScheme" placeholder="10×10м" autocomplete="off" />
+              <div class="quick-row" id="shuttleQuick" data-for="shuttleScheme" aria-label="Раніше бігав" hidden></div>
               <label for="shuttleMin">Час (хв : сек . мс)</label>
               <div class="shuttle-time-row">
                 <input type="number" id="shuttleMin" placeholder="Хв" min="0" max="60" inputmode="numeric" />
@@ -439,7 +438,15 @@
                 <label for="customNumVal">Результат</label>
                 <div class="res-num-row">
                   <input type="number" id="customNumVal" placeholder="190" step="0.01" inputmode="decimal" />
-                  <input type="text" id="customNumUnit" list="unitList" placeholder="см" aria-label="Одиниця" />
+                  <input type="text" id="customNumUnit" placeholder="см" autocomplete="off" aria-label="Одиниця" />
+                </div>
+                <div class="quick-row" data-for="customNumUnit" aria-label="Одиниця">
+                  <button type="button" class="quick-chip" data-v="см">см</button>
+                  <button type="button" class="quick-chip" data-v="м">м</button>
+                  <button type="button" class="quick-chip" data-v="км">км</button>
+                  <button type="button" class="quick-chip" data-v="кг">кг</button>
+                  <button type="button" class="quick-chip" data-v="разів">разів</button>
+                  <button type="button" class="quick-chip" data-v="балів">балів</button>
                 </div>
               </div>
 
@@ -460,7 +467,11 @@
                 <label for="customDist">Дистанція</label>
                 <div class="res-num-row">
                   <input type="number" id="customDist" placeholder="30" step="0.01" inputmode="decimal" />
-                  <input type="text" id="customDistUnit" list="unitList" placeholder="км" aria-label="Одиниця" />
+                  <input type="text" id="customDistUnit" placeholder="км" autocomplete="off" aria-label="Одиниця" />
+                </div>
+                <div class="quick-row" data-for="customDistUnit" aria-label="Одиниця">
+                  <button type="button" class="quick-chip" data-v="м">м</button>
+                  <button type="button" class="quick-chip" data-v="км">км</button>
                 </div>
                 <label for="customDH">Час (год : хв : сек)</label>
                 <div class="time-inputs3">
@@ -482,17 +493,6 @@
                   <input type="number" id="customSec" placeholder="Сек" min="0" max="59" inputmode="numeric" />
                 </div>
               </div>
-
-              <datalist id="unitList">
-                <option value="см"></option>
-                <option value="м"></option>
-                <option value="км"></option>
-                <option value="кг"></option>
-                <option value="разів"></option>
-                <option value="балів"></option>
-                <option value="хв"></option>
-                <option value="сек"></option>
-              </datalist>
 
               <div id="customPreview" class="shuttle-preview"></div>
             </div>

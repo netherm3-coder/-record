@@ -27,7 +27,6 @@ body {
 #adminPanel,
 #weightAdminPanel,
 #cancelEditBtn,
-#customEx,
 #timeContainer,
 #sprintContainer,
 #shuttleContainer,
@@ -283,14 +282,16 @@ a.drawer-row {
 }
 
 /* Поля в стилі design.css */
-label {
+label,
+.form-label {
   display: block;
   margin: 14px 0 6px;
   font-size: 13px;
   font-weight: 500;
   color: var(--text-2);
 }
-.sheet-form > label:first-child {
+.sheet-form > label:first-child,
+.sheet-form > .form-label:first-child {
   margin-top: 4px;
 }
 input,
@@ -377,9 +378,6 @@ input.switch:checked {
   color: var(--text);
   text-align: center;
 }
-#customEx {
-  margin-top: 8px;
-}
 #sprintContainer,
 #shuttleContainer,
 #noteContainer,
@@ -408,6 +406,89 @@ input.switch:checked {
   background: var(--pill-on-bg);
   color: var(--pill-on-text);
 }
+
+/* Вибір вправи: один ряд, гортається вбік (частіші — на початку), вибрана — біла */
+.ex-chips {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  /* до країв панелі: обрізана остання пігулка підказує, що ряд гортається */
+  margin: 0 calc(-1 * var(--pad));
+  padding: 0 var(--pad);
+}
+.ex-chips::-webkit-scrollbar { display: none; }
+.ex-chip {
+  flex: none;
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color 0.15s, color 0.15s;
+}
+.ex-chip.active {
+  background: var(--pill-on-bg);
+  color: var(--pill-on-text);
+  font-weight: 600;
+}
+
+/* Швидкий вибір під полем: раніше записані дистанції, одиниці */
+.quick-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.quick-row[hidden] { display: none; }
+.quick-chip {
+  height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.quick-chip.active {
+  background: var(--pill-on-bg);
+  color: var(--pill-on-text);
+}
+
+/* Підказки назви своєї вправи — список під полем (datalist у Brave не працює) */
+.suggest-list {
+  margin-top: 4px;
+  padding: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-m);
+  background: var(--surface-2);
+}
+.suggest-list[hidden] { display: none; }
+.suggest-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-s);
+  background: transparent;
+  color: var(--text);
+  font-size: 15px;
+  text-align: left;
+}
+.suggest-item:active,
+.suggest-item:hover { background: var(--surface-3); }
+[data-theme="light"] .suggest-list { background: var(--bg); }
+[data-theme="light"] .suggest-item:active,
+[data-theme="light"] .suggest-item:hover { background: var(--surface); }
 
 /* Тип результату — сегментований вибір */
 .res-type-row {

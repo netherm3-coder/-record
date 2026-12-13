@@ -414,7 +414,6 @@ let pedestalData = {};
 
 // === КЕШУВАННЯ DOM-ЕЛЕМЕНТІВ (Для продуктивності) ===
 const DOM = {
-  exSelect: document.getElementById("exSelect"),
   workoutDate: document.getElementById("workoutDate"),
   workoutCount: document.getElementById("workoutCount"),
   addWeight: document.getElementById("addWeight"),
@@ -525,15 +524,15 @@ function _getShuttleTotalSec() {
 }
 
 window.uiLogic = () => {
-  const select = document.getElementById("exSelect").value;
-  const custom = document.getElementById("customEx");
+  const select = _exPick;
+  const customBox = document.getElementById("customExBox");
   const countBox = document.getElementById("countContainer");
   const timeBox = document.getElementById("timeContainer");
   const customResBox = document.getElementById("customResultContainer");
   const sprintBox = document.getElementById("sprintContainer");
   const shuttleBox = document.getElementById("shuttleContainer");
 
-  if (custom) custom.style.display = select === "custom" ? "block" : "none";
+  if (customBox) customBox.hidden = select !== "custom";
   if (sprintBox) sprintBox.style.display = "none";
   if (shuttleBox) shuttleBox.style.display = "none";
 
@@ -561,30 +560,246 @@ window.uiLogic = () => {
     timeBox.style.display = "none";
     customResBox.style.display = "none";
   }
+  // Раніше записані дистанції — швидкий вибір під полем
+  if (select === EX.RUN) _renderQuick("runQuick");
+  else if (select === EX.SPRINT) _renderQuick("sprintQuick");
+  else if (select === EX.SHUTTLE) _renderQuick("shuttleQuick");
   if (typeof update1RM === "function") update1RM();
 };
 
 window.updateDropdowns = () => {
-  const dbExercises = [...new Set(allWorkouts.map((w) => w.exercise))];
-
-  // Для додавання: базові типи + кастомні (без бігових варіантів з дистанцією)
-  const baseForAdd = [EX.PULLUPS, EX.PUSHUPS, EX.DIPS, EX.RUN, EX.SPRINT, EX.SHUTTLE];
-  const customFromDB = dbExercises.filter((ex) => !baseForAdd.includes(ex) && !isRunningExercise(ex));
-  const addList = [...baseForAdd, ...customFromDB];
-
-  const labelMap = { [EX.RUN]: "Біг (км)", [EX.SPRINT]: "Спринт (м)", [EX.SHUTTLE]: "Човниковий біг" };
-
-  const exSelect = document.getElementById("exSelect");
-  const currentEx = exSelect.value;
-  exSelect.innerHTML =
-    addList.map((ex) => `<option value="${ex}">${labelMap[ex] || ex}</option>`).join("") +
-    `<option value="custom">Інше...</option>`;
-  if (addList.includes(currentEx) || currentEx === "custom")
-    exSelect.value = currentEx;
-
+  // Форма рекорду: вправи пігулками. Поки вправу не вибирали —
+  // за замовчуванням найчастіша (порядок з'являється лише з даними)
+  if (!_exPickTouched && !editingId) {
+    _exPick = _exPickChip = _defaultExercise();
+    uiLogic();
+  }
+  _renderExChips();
+  _renderCustomSuggest();
   // Фільтр журналу: вправи — пігулки, дистанції — другий ряд
   _renderExerciseFilter();
 };
+
+// === ВИБІР ВПРАВИ У ФОРМІ (пігулки замість списку, що випадає) ===
+const BASE_EX = [EX.PULLUPS, EX.PUSHUPS, EX.DIPS, EX.RUN, EX.SPRINT, EX.SHUTTLE];
+const CUSTOM_CHIPS_MAX = 4; // своїх вправ пігулками; решта — через «Інше…» з підказками
+// Що записуємо: базова вправа, своя вправа з лічильною формою (повтори, вага, час) або "custom"
+let _exPick = EX.PULLUPS;
+// Яка пігулка підсвічена: своя вправа з нестандартним результатом іде через форму «Інше»,
+// але підсвічується саме вона
+let _exPickChip = EX.PULLUPS;
+let _exPickTouched = false; // вправу вибрали вручну — дані з бази її не перебивають
+
+const _isBaseExercise = (ex) => BASE_EX.some((b) => ex === b || ex.startsWith(b + " "));
+
+// Свої вправи з історії — найчастіші першими
+function _customExercises() {
+  const freq = {};
+  allWorkouts.forEach((w) => {
+    const ex = w.exercise;
+    if (!ex || _isBaseExercise(ex)) return;
+    freq[ex] = (freq[ex] || 0) + 1;
+  });
+  return Object.keys(freq).sort((a, b) => freq[b] - freq[a] || a.localeCompare(b, "uk"));
+}
+
+// Базові — за частотою, при рівності — у звичному порядку
+function _baseByFrequency() {
+  const freq = {};
+  allWorkouts.forEach((w) => {
+    const g = _baseType(w.exercise || "");
+    freq[g] = (freq[g] || 0) + 1;
+  });
+  return [...BASE_EX].sort((a, b) => (freq[b] || 0) - (freq[a] || 0) || BASE_EX.indexOf(a) - BASE_EX.indexOf(b));
+}
+
+function _renderExChips() {
+  const box = document.getElementById("exChips");
+  if (!box) return;
+  let customs = _customExercises().slice(0, CUSTOM_CHIPS_MAX);
+  // Вибрана своя вправа (з підказки чи при редагуванні) — завжди на виду
+  if (!BASE_EX.includes(_exPickChip) && _exPickChip !== EX.CUSTOM && !customs.includes(_exPickChip)) {
+    customs = [...customs, _exPickChip];
+  }
+  box.innerHTML = [..._baseByFrequency(), ...customs, EX.CUSTOM].map((ex) => {
+    const on = ex === _exPickChip;
+    return `<button type="button" class="ex-chip${on ? " active" : ""}" role="radio" aria-checked="${on}" data-ex="${escapeHTML(ex)}">${ex === EX.CUSTOM ? "Інше…" : escapeHTML(ex)}</button>`;
+  }).join("");
+  // Вибрана пігулка в кінці ряду (своя вправа, «Інше…») — прокручуємо до неї
+  requestAnimationFrame(() => _revealPill(box));
+}
+
+// Яку форму показати для своєї вправи — за її останнім записом.
+// Раніше будь-яка своя вправа зі списку відкривала лічильну форму,
+// тож «190 см» при редагуванні ставало «190», а одиниця губилась.
+function _guessCustom(exercise, count) {
+  const s = String(count ?? "").trim();
+  const t = s.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+  if (t) {
+    const hms = t[3] !== undefined ? { h: t[1], m: t[2], s: t[3] } : { h: "", m: t[1], s: t[2] };
+    // «Марш-кидок 30 км» → назва + дистанція
+    const d = exercise.match(/^(.*\S)\s+([\d.,]+)\s*(км|м)$/);
+    if (d) return { type: "dist_time", name: d[1], dist: d[2].replace(",", "."), unit: d[3], ...hms };
+    return { type: "time", name: exercise, ...hms };
+  }
+  // «48», «12 (+16 кг)», «50 (1:30)» — повтори з необов'язковими вагою і часом
+  if (!s || /^[\d.,]+(\s*\(\s*\+?[\d.,]+\s*кг\s*\))?(\s*\(\d+:\d{2}\))?$/.test(s)) {
+    return { type: "count", name: exercise };
+  }
+  const u = s.match(/^([\d.,]+)\s+([^()\d][^()]*)$/);
+  if (u) return { type: "number", name: exercise, val: u[1].replace(",", "."), unit: u[2].trim() };
+  const tx = s.match(/^(.*?)\s*\((\d+):(\d{2})\)$/);
+  return { type: "text", name: exercise, str: tx ? tx[1] : s, min: tx ? tx[2] : "", sec: tx ? tx[3] : "" };
+}
+
+// Форма «Інше»: назва, тип результату й одиниці; withValues — ще й сам результат (редагування)
+function _applyCustomGuess(g, withValues) {
+  const set = (id, v) => {
+    const el = document.getElementById(id);
+    if (el) el.value = v ?? "";
+  };
+  set("customEx", g.name);
+  _setResType(g.type);
+  ["customNumVal", "customH", "customM", "customS", "customDH", "customDM", "customDS",
+   "customResultStr", "customMin", "customSec"].forEach((id) => set(id, ""));
+  set("customNumUnit", g.type === "number" ? g.unit : "");
+  set("customDist", g.type === "dist_time" ? g.dist : "");
+  set("customDistUnit", g.type === "dist_time" ? g.unit : "");
+  if (withValues) {
+    if (g.type === "number") set("customNumVal", g.val);
+    if (g.type === "time") { set("customH", g.h); set("customM", g.m); set("customS", g.s); }
+    if (g.type === "dist_time") { set("customDH", g.h); set("customDM", g.m); set("customDS", g.s); }
+    if (g.type === "text") { set("customResultStr", g.str); set("customMin", g.min); set("customSec", g.sec); }
+  }
+  _syncQuickRows();
+  _updateCustomPreview();
+}
+
+function _pickExercise(ex) {
+  _exPickTouched = true;
+  if (ex === EX.CUSTOM) {
+    // Нова вправа: порожня назва, тип «Число»
+    _exPick = EX.CUSTOM;
+    _exPickChip = EX.CUSTOM;
+    _applyCustomGuess({ type: "number", name: "", unit: "" }, false);
+  } else if (BASE_EX.includes(ex)) {
+    _exPick = ex;
+    _exPickChip = ex;
+  } else {
+    const last = allWorkouts.find((w) => w.exercise === ex);
+    const g = _guessCustom(ex, last?.count);
+    _exPickChip = ex;
+    if (g.type === "count") {
+      _exPick = ex;
+    } else {
+      _exPick = EX.CUSTOM;
+      _applyCustomGuess(g, false);
+    }
+  }
+  _renderExChips();
+  uiLogic();
+}
+
+document.getElementById("exChips")?.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-ex]");
+  if (!b) return;
+  const wasCustom = _exPickChip === EX.CUSTOM;
+  _pickExercise(b.dataset.ex);
+  // «Інше…» — одразу в поле назви
+  if (b.dataset.ex === EX.CUSTOM && !wasCustom) document.getElementById("customEx")?.focus();
+});
+
+// Вправа за замовчуванням для нового запису — найчастіша
+function _defaultExercise() {
+  return _baseByFrequency()[0];
+}
+
+// --- Підказки назви у «Інше…» (свій список: datalist у Brave не показується) ---
+function _renderCustomSuggest() {
+  const box = document.getElementById("customExSuggest");
+  const input = document.getElementById("customEx");
+  if (!box || !input) return;
+  const q = input.value.replace(/\s+/g, " ").trim().toLocaleLowerCase("uk-UA");
+  let list = document.activeElement === input ? _customExercises() : [];
+  if (q) list = list.filter((n) => n.toLocaleLowerCase("uk-UA").includes(q));
+  // Уже вписано саме цю вправу — список не потрібен
+  if (list.length === 1 && list[0].toLocaleLowerCase("uk-UA") === q) list = [];
+  list = list.slice(0, 6);
+  box.hidden = list.length === 0;
+  input.setAttribute("aria-expanded", String(!box.hidden));
+  box.innerHTML = list.map((n) =>
+    `<button type="button" class="suggest-item" role="option" tabindex="-1" data-ex="${escapeHTML(n)}">${escapeHTML(n)}</button>`
+  ).join("");
+}
+{
+  const input = document.getElementById("customEx");
+  const box = document.getElementById("customExSuggest");
+  input?.addEventListener("focus", _renderCustomSuggest);
+  input?.addEventListener("input", _renderCustomSuggest);
+  input?.addEventListener("blur", () => setTimeout(_renderCustomSuggest, 120));
+  // pointerdown без фокуса: поле не втрачає фокус, клавіатура не стрибає
+  box?.addEventListener("pointerdown", (e) => e.preventDefault());
+  box?.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-ex]");
+    if (!b) return;
+    _pickExercise(b.dataset.ex);
+    input.blur();
+  });
+}
+
+// --- Швидкий вибір під полем: раніше записані дистанції, одиниці ---
+const QUICK_FROM_HISTORY = {
+  runQuick: { pick: (ex) => (ex.match(/^Біг ([\d.]+) км$/) || [])[1], label: (v) => v + " км", numeric: true },
+  sprintQuick: { pick: (ex) => (ex.match(/^Спринт ([\d.]+) м$/) || [])[1], label: (v) => v + " м", numeric: true },
+  shuttleQuick: { pick: (ex) => (ex.match(/^Човниковий біг (.+)$/) || [])[1], label: (v) => v },
+};
+function _renderQuick(id) {
+  const box = document.getElementById(id);
+  const q = QUICK_FROM_HISTORY[id];
+  if (!box || !q) return;
+  const freq = {};
+  allWorkouts.forEach((w) => {
+    const v = q.pick(w.exercise || "");
+    if (v) freq[v] = (freq[v] || 0) + 1;
+  });
+  let vals = Object.keys(freq).sort((a, b) => freq[b] - freq[a]).slice(0, 5);
+  if (q.numeric) vals.sort((a, b) => parseFloat(a) - parseFloat(b));
+  box.hidden = vals.length === 0;
+  box.innerHTML = vals.map((v) =>
+    `<button type="button" class="quick-chip" data-v="${escapeHTML(v)}">${escapeHTML(q.label(v))}</button>`
+  ).join("");
+  _syncQuickRows();
+}
+// Підсвітити пігулку, що збігається з полем
+function _syncQuickRows() {
+  document.querySelectorAll("#recordSheet .quick-row").forEach((row) => {
+    const v = (document.getElementById(row.dataset.for)?.value || "").trim();
+    row.querySelectorAll(".quick-chip").forEach((c) => {
+      const on = c.dataset.v === v;
+      c.classList.toggle("active", on);
+      c.setAttribute("aria-pressed", String(on));
+    });
+  });
+}
+{
+  const sheet = document.getElementById("recordSheet");
+  sheet?.addEventListener("click", (e) => {
+    const chip = e.target.closest(".quick-chip");
+    if (!chip) return;
+    const input = document.getElementById(chip.closest(".quick-row").dataset.for);
+    if (!input) return;
+    input.value = chip.dataset.v;
+    // Прев'ю човника, підсумок «Інше» тощо слухають input
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  sheet?.addEventListener("input", (e) => {
+    if (e.target.matches("input") && sheet.querySelector(`.quick-row[data-for="${e.target.id}"]`)) _syncQuickRows();
+  });
+}
+// 1ПМ — при зміні повторів чи ваги (раніше — oninput у розмітці)
+["workoutCount", "addWeight"].forEach((id) => {
+  document.getElementById(id)?.addEventListener("input", () => update1RM());
+});
 
 // === ФІЛЬТР ЖУРНАЛУ (пігулки) ===
 // Стан фільтра. Раніше це були два <select>, тепер — пігулки, як у Фундаменті.
@@ -957,7 +1172,7 @@ function calculate1RM(valStr, dateStr) {
 
 // === ПРОГНОЗУВАННЯ 1ПМ (Формула Еплі) ===
 window.update1RM = () => {
-  const select = document.getElementById("exSelect").value;
+  const select = _exPick;
   const oneRmContainer = document.getElementById("oneRmContainer");
   if (!oneRmContainer) return;
 
@@ -1860,7 +2075,6 @@ window.listenToWorkouts = () => {
     }
 
     updateDropdowns();
-    _refreshCustomExList();
     renderUI();
 
     // Логіка показу кнопки "Завантажити ще"
@@ -2158,10 +2372,11 @@ function clearForm() {
   if (shuttlePreview) shuttlePreview.textContent = "";
   _shuttleUIInit = false; // дозволяємо реінітиалізацію для нового запису
 
-  if (DOM.exSelect) {
-    DOM.exSelect.selectedIndex = 0;
-    uiLogic();
-  }
+  // Нова форма — найчастіша вправа
+  _exPickTouched = false;
+  _exPick = _exPickChip = _defaultExercise();
+  _renderExChips();
+  uiLogic();
 
   if (DOM.oneRmContainer) DOM.oneRmContainer.style.display = "none";
 }
@@ -2200,13 +2415,22 @@ window.editEntry = (id) => {
   else if (workout.exercise.startsWith("Спринт ")) baseType = EX.SPRINT;
   else if (workout.exercise.startsWith("Човниковий біг ")) baseType = EX.SHUTTLE;
 
-  if ([...DOM.exSelect.options].some((opt) => opt.value === baseType)) {
-    DOM.exSelect.value = baseType;
+  if (BASE_EX.includes(baseType)) {
+    _exPick = _exPickChip = baseType;
     DOM.customEx.value = "";
   } else {
-    DOM.exSelect.value = "custom";
-    DOM.customEx.value = workout.exercise;
+    // Своя вправа: лічильна форма або «Інше» з типом і результатом з запису
+    const g = _guessCustom(workout.exercise, workout.count);
+    _exPickChip = workout.exercise;
+    if (g.type === "count") {
+      _exPick = workout.exercise;
+      DOM.customEx.value = "";
+    } else {
+      _exPick = EX.CUSTOM;
+      _applyCustomGuess(g, true);
+    }
   }
+  _renderExChips();
 
   // Витягуємо дані
   let countStr = String(workout.count).replace(/,/g, ".");
@@ -2235,7 +2459,8 @@ window.editEntry = (id) => {
 
   if (baseType === EX.RUN) {
     // Підтримка обох форматів: "5 км (25:00)" та "25:00 (5 км)"
-    let distMatch = countStr.match(/([\d.]+)\s*км/);
+    // Дистанція — з результату, а якщо там її немає (старі записи «24:10») — з назви «Біг 5 км»
+    let distMatch = countStr.match(/([\d.]+)\s*км/) || workout.exercise.match(/^Біг ([\d.]+) км$/);
     DOM.runDistance.value = distMatch ? distMatch[1] : "";
     // Витягуємо час mm:ss
     let tMatch = countStr.match(/(\d+):(\d+)/);
@@ -2245,7 +2470,7 @@ window.editEntry = (id) => {
     }
   } else if (baseType === EX.SPRINT) {
     // "100 м (12.5 с)" або "12.5 с (100 м)"
-    let distMatch = countStr.match(/([\d.]+)\s*м/);
+    let distMatch = countStr.match(/([\d.]+)\s*м/) || workout.exercise.match(/^Спринт ([\d.]+) м$/);
     let secMatch = countStr.match(/([\d.]+)\s*с/);
     if (distMatch) DOM.sprintDistance.value = distMatch[1];
     if (secMatch) DOM.sprintSec.value = secMatch[1];
@@ -2267,10 +2492,8 @@ window.editEntry = (id) => {
       }
     }
     _updateShuttlePreview();
-  } else if (DOM.exSelect.value === EX.CUSTOM) {
-    DOM.customResultStr.value = valStr;
-    DOM.customMin.value = min;
-    DOM.customSec.value = sec;
+  } else if (_exPick === EX.CUSTOM) {
+    // Уже заповнено в _applyCustomGuess
   } else {
     DOM.workoutCount.value = parseFloat(valStr) || "";
     DOM.exMin.value = min;
@@ -2377,6 +2600,14 @@ function buildWorkoutResult(selectType) {
     finalResult = `${count}${weightStr}${timeStr}`;
   }
 
+  if (selectType === "custom" && exerciseName) {
+    // Та сама вправа іншим регістром чи з зайвими пробілами — пишемо як у попередніх записах,
+    // щоб «марш-кидок» і «Марш-кидок» не стали двома різними вправами
+    exerciseName = exerciseName.replace(/\s+/g, " ").trim();
+    const lc = exerciseName.toLocaleLowerCase("uk-UA");
+    const same = allWorkouts.find((w) => (w.exercise || "").toLocaleLowerCase("uk-UA") === lc);
+    if (same) exerciseName = same.exercise;
+  }
   if (!exerciseName) throw new Error("Введіть назву вправи!");
 
   return { exerciseName, finalResult };
@@ -2420,15 +2651,18 @@ function _looksLikeTime(str) {
 
 let _resType = "number";
 function _currentResType() { return _resType; }
+function _setResType(type) {
+  _resType = type;
+  document.querySelectorAll("#resTypeRow .res-type").forEach((b) => b.classList.toggle("active", b.dataset.rtype === type));
+  _showResPane();
+}
 
 function _initResTypes() {
   const row = document.getElementById("resTypeRow");
   if (!row) return;
   row.querySelectorAll(".res-type").forEach((btn) => {
     btn.addEventListener("click", () => {
-      _resType = btn.dataset.rtype;
-      row.querySelectorAll(".res-type").forEach((b) => b.classList.toggle("active", b === btn));
-      _showResPane();
+      _setResType(btn.dataset.rtype);
       _updateCustomPreview();
     });
   });
@@ -2480,22 +2714,6 @@ function _updateCustomPreview() {
   }
 
   box.textContent = (name || res) ? ((name + suffix).trim() + (res ? " — " + res : "")) : "";
-}
-
-// Список раніше введених нестандартних вправ
-function _refreshCustomExList() {
-  const dl = document.getElementById("customExList");
-  if (!dl || !window.allWorkouts) return;
-  const base = ["Підтягування", "Відтискання", "Бруси", "Біг", "Спринт", "Човниковий біг"];
-  const freq = {};
-  allWorkouts.forEach((w) => {
-    const ex = w.exercise;
-    if (!ex) return;
-    if (base.some((b) => ex === b || ex.startsWith(b + " "))) return;
-    freq[ex] = (freq[ex] || 0) + 1;
-  });
-  const names = Object.keys(freq).sort((a, b) => freq[b] - freq[a]);
-  dl.innerHTML = names.map((n) => '<option value="' + escapeHTML(n) + '"></option>').join("");
 }
 
 // Toast замість alert
@@ -2691,8 +2909,7 @@ document.getElementById("saveBtn").addEventListener("click", async () => {
 
   try {
     // 1. Делегуємо збір даних
-    const select = document.getElementById("exSelect").value;
-    const { exerciseName, finalResult } = buildWorkoutResult(select);
+    const { exerciseName, finalResult } = buildWorkoutResult(_exPick);
     const noteValue = document.getElementById("workoutNote").value.trim();
     const videoValue = document.getElementById("workoutVideoUrl").value.trim();
     const resultValue = document.getElementById("workoutResultUrl")?.value.trim() || "";
