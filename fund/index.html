@@ -1,248 +1,278 @@
 <!doctype html>
-<html lang="uk">
+<html lang="uk" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#000000" />
     <title>Фундамент</title>
     <link rel="icon" type="image/svg+xml" href="../assets/icon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="../assets/icon-192.png" />
     <link rel="apple-touch-icon" sizes="1024x1024" href="../assets/icon-1024.png" />
     <meta name="music-base" content="../sounds/" />
-    <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;800&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="../style.css" />
+    <script>
+      // Тема — до першого малювання, щоб світла не блимала темною
+      try {
+        if (localStorage.getItem("workoutTheme") === "light") {
+          document.documentElement.setAttribute("data-theme", "light");
+          document.querySelector('meta[name="theme-color"]').setAttribute("content", "#ffffff");
+        }
+      } catch (e) {}
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <!-- Новий спільний дизайн (поки лише тут), style.css сторінка не підключає -->
+    <link rel="stylesheet" href="../design.css" />
     <link rel="stylesheet" href="fund.css" />
     <!-- Версія зафіксована, як на головній -->
     <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js"></script>
   </head>
   <body>
-    <div class="container">
-      <div class="fund-header">
-        <button id="fundMenuTrigger" class="hamburger" aria-label="Меню">
-          <span></span><span></span><span></span>
+    <header class="appbar">
+      <button type="button" id="fundMenuTrigger" class="icon-btn" aria-label="Меню" aria-controls="fundSideMenu" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+      </button>
+      <h1 class="appbar-title">Фундамент</h1>
+      <button type="button" id="themeToggle" class="icon-btn" aria-label="Світла тема"></button>
+    </header>
+    <div id="status" class="status" role="status">Підключення…</div>
+
+    <!-- БІЧНЕ МЕНЮ -->
+    <nav id="fundSideMenu" class="drawer" aria-label="Меню" aria-hidden="true" tabindex="-1">
+      <div class="drawer-head">
+        <span class="drawer-title">Меню</span>
+        <button type="button" id="fundCloseMenu" class="icon-btn" aria-label="Закрити меню">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
         </button>
-        <h1 class="fund-title"><span>Фундамент</span></h1>
-        <button id="themeToggle" class="theme-btn" aria-label="Змінити тему">☀️</button>
       </div>
-
-      <!-- SIDE MENU -->
-      <nav id="fundSideMenu" class="side-menu">
-        <div class="side-menu__header">
-          <h3>Навігація</h3>
-          <button id="fundCloseMenu" class="side-menu__close" aria-label="Закрити">✖</button>
+      <a href="../index.html" class="drawer-link">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6" /></svg>
+        Кімната Рекордів
+      </a>
+      <div class="drawer-music">
+        <div class="music-header">
+          <button type="button" id="musicToggle" class="music-play-btn" aria-label="Увімкнути чи вимкнути музику">
+            <span class="btn-fallback">▶</span>
+          </button>
+          <span id="musicLabel" class="music-label">Музика вимк.</span>
         </div>
-        <div class="side-menu__content">
-          <div class="side-menu__music">
-            <div class="music-header">
-              <button id="musicToggle" class="music-play-btn">
-                <span class="btn-fallback">▶</span>
-              </button>
-              <span id="musicLabel" class="music-label">Музика вимк.</span>
-            </div>
-            <select id="musicSelect" class="music-select"><option value="">...</option></select>
-            <div class="music-vol-row">
-              <input type="range" id="musicVolume" class="music-volume" min="0" max="100" value="30" />
-              <span id="musicVolLabel" class="music-vol-label">30%</span>
-            </div>
-          </div>
-          <a href="../index.html" class="side-menu__item">
-            <img src="../assets/exit.png" alt="" class="btn-icon"> Кімната Рекордів
-          </a>
+        <select id="musicSelect" class="music-select" aria-label="Трек"><option value="">…</option></select>
+        <div class="music-vol-row">
+          <input type="range" id="musicVolume" class="music-volume" min="0" max="100" value="30" aria-label="Гучність" />
+          <span id="musicVolLabel" class="music-vol-label">30%</span>
         </div>
-      </nav>
-      <div id="fundMenuOverlay" class="menu-overlay"></div>
-      <audio id="bgMusic" loop preload="auto"></audio>
+      </div>
+    </nav>
+    <div id="fundMenuOverlay" class="scrim"></div>
+    <audio id="bgMusic" loop preload="auto"></audio>
 
-      <div id="status" class="status-bar">Підключення...</div>
-
+    <main class="page">
       <!-- ГІСТЬ: розділ особистий -->
-      <div id="fundLocked" class="card fund-locked" hidden>
-        <div class="fund-locked-icon">🔒</div>
-        <div class="fund-locked-title">Особистий розділ</div>
-        <div class="fund-locked-text">
-          Фундамент бачить лише власник. Увійди як адмін у
-          <a href="../index.html">Кімнаті Рекордів</a>.
+      <section id="fundLocked" class="locked" hidden>
+        <div class="locked-icon">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
         </div>
-      </div>
+        <h2 class="locked-title">Особистий розділ</h2>
+        <p class="locked-text">Фундамент бачить лише власник. Увійди як адмін у Кімнаті Рекордів.</p>
+        <a class="btn btn-secondary" href="../index.html">Відкрити Кімнату Рекордів</a>
+      </section>
 
       <div id="fundApp" hidden>
-        <div class="fund-tabs" role="tablist" aria-label="Розділи фундаменту">
-          <button type="button" class="fund-tab active" data-tab="capital" role="tab" aria-selected="true">Капітал</button>
-          <button type="button" class="fund-tab" data-tab="income" role="tab" aria-selected="false">Доходи</button>
+        <div class="tabs" role="tablist" aria-label="Розділи фундаменту">
+          <button type="button" class="tab fund-tab active" data-tab="capital" role="tab" aria-selected="true" aria-controls="tabCapital">Капітал</button>
+          <button type="button" class="tab fund-tab" data-tab="income" role="tab" aria-selected="false" aria-controls="tabIncome">Доходи</button>
         </div>
 
         <!-- ================= КАПІТАЛ ================= -->
-        <section id="tabCapital" class="fund-panel">
-          <!-- ЦІЛЬ -->
-          <div class="card fund-progress-card">
-            <div class="fund-goal-label">Ціль</div>
-            <div class="fund-goal-value" id="fundGoalBase">$200 000</div>
-            <div class="fund-goal-sub" id="fundGoalSub">у цінах квітня 2025</div>
-
-            <div class="fund-bar-bg">
-              <div class="fund-bar-fill" id="fundBarFill" style="width: 0%"></div>
-            </div>
-            <div class="fund-percent" id="fundPercent">0%</div>
-
-            <div class="fund-currencies">
-              <div class="fund-cur-card">
-                <div class="fund-cur-label">Маю</div>
-                <div class="fund-cur-value" id="capUSD">$0</div>
-              </div>
-              <div class="fund-cur-card">
-                <div class="fund-cur-label">Маю</div>
-                <div class="fund-cur-value" id="capUAH">0 <span>₴</span></div>
-              </div>
-              <div class="fund-cur-card">
-                <div class="fund-cur-label">Зміна</div>
-                <div class="fund-cur-value" id="capDelta">—</div>
-                <div class="fund-cur-sub" id="capDeltaRef"></div>
-              </div>
-            </div>
-
-            <div class="fund-remaining" id="fundRemaining"></div>
-
-            <button type="button" class="fund-link-btn" id="inflToggle">Інфляція долара: 3% на рік ✎</button>
-            <div id="inflEditor" class="fund-infl-editor" hidden>
-              <label for="inflRate">Інфляція долара, % на рік</label>
-              <div class="fund-inline">
-                <input type="number" id="inflRate" step="0.1" min="0" max="30" inputmode="decimal" />
-                <button type="button" id="inflSave" class="fund-small-btn">Зберегти</button>
-              </div>
-              <div class="fund-hint">
-                Ціль рахується від 12.04.2025. Фактична інфляція в США у 2026 — приблизно 2,4–3,5% на рік.
-              </div>
+        <section id="tabCapital" role="tabpanel">
+          <div class="goal">
+            <div class="goal-label">Ціль</div>
+            <div class="goal-value" id="fundGoalBase">$200 000</div>
+            <div class="goal-sub" id="fundGoalSub">у цінах квітня 2025</div>
+            <div class="goal-bar" role="presentation"><div class="goal-bar-fill" id="fundBarFill"></div></div>
+            <div class="goal-progress">
+              <span class="goal-percent" id="fundPercent">0%</span>
+              <span class="goal-remaining" id="fundRemaining"></span>
             </div>
           </div>
 
+          <div class="card stats">
+            <div class="stat">
+              <div class="stat-label">Маю</div>
+              <div class="stat-value" id="capUSD">$0</div>
+            </div>
+            <div class="stat">
+              <div class="stat-label">У гривнях</div>
+              <div class="stat-value" id="capUAH">0 ₴</div>
+            </div>
+            <div class="stat">
+              <div class="stat-label">Зміна</div>
+              <div class="stat-value" id="capDelta">—</div>
+              <div class="stat-sub" id="capDeltaRef"></div>
+            </div>
+          </div>
+
+          <div class="infl">
+            <span class="infl-text" id="inflText">Інфляція долара 3% на рік</span>
+            <button type="button" class="link-btn" id="inflToggle" aria-expanded="false" aria-controls="inflEditor">Змінити</button>
+          </div>
+          <div id="inflEditor" class="card infl-editor" hidden>
+            <label class="field">
+              <span class="field-label">Інфляція долара, % на рік</span>
+              <span class="inline">
+                <input type="number" id="inflRate" step="0.1" min="0" max="30" inputmode="decimal" />
+                <button type="button" id="inflSave" class="btn btn-secondary">Зберегти</button>
+              </span>
+            </label>
+            <p class="hint">Ціль рахується від 12.04.2025. Фактична інфляція в США у 2026 — приблизно 2,4–3,5% на рік.</p>
+          </div>
+
           <!-- ЩО МАЮ ЗАРАЗ -->
-          <div class="card fund-card">
-            <div class="fund-card-title">Що маю зараз</div>
-            <div class="fund-hint fund-asof" id="capAsOf">Ще не записано.</div>
-            <div id="capAccounts" class="fund-accounts"></div>
-            <button type="button" id="capEditBtn" class="primary-btn fund-save-btn">Оновити стан</button>
+          <div class="card">
+            <h2 class="card-title">Що маю зараз</h2>
+            <p class="hint" id="capAsOf">Ще не записано.</p>
+            <div id="capAccounts" class="accounts"></div>
+            <button type="button" id="capEditBtn" class="btn btn-primary btn-block">Оновити стан</button>
 
-            <div id="capEditor" class="fund-editor" hidden>
-              <div class="fund-hint">
-                Рахунки називаєш сам: «Моно», «Bybit», «Готівка $»… Порожні рядки не зберігаються.
+            <div id="capEditor" class="editor" hidden>
+              <p class="hint">Рахунки називаєш сам: «Моно», «Bybit», «Готівка $». Порожні рядки не зберігаються.</p>
+              <div id="capRows" class="edit-rows"></div>
+              <button type="button" id="capAddRow" class="btn btn-ghost">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Рахунок
+              </button>
+              <label class="field">
+                <span class="field-label">Дата стану</span>
+                <input type="date" id="capDate" />
+              </label>
+              <p class="hint hint-warn" id="capDateHint"></p>
+              <div class="editor-total" id="capEditorTotal"></div>
+              <div class="actions">
+                <button type="button" id="capSave" class="btn btn-primary btn-block">Зберегти стан</button>
+                <button type="button" id="capCancel" class="btn btn-secondary btn-block">Скасувати</button>
               </div>
-              <div id="capRows" class="fund-rows"></div>
-              <button type="button" id="capAddRow" class="fund-small-btn fund-add-row">+ Рахунок</button>
-
-              <label for="capDate">Дата стану</label>
-              <input type="date" id="capDate" />
-              <div class="fund-hint" id="capDateHint"></div>
-
-              <div class="fund-editor-total" id="capEditorTotal"></div>
-
-              <button type="button" id="capSave" class="primary-btn fund-save-btn">Зберегти стан</button>
-              <button type="button" id="capCancel" class="primary-btn btn-outline-danger">Скасувати</button>
             </div>
           </div>
 
           <!-- ДИНАМІКА КАПІТАЛУ -->
-          <div class="card fund-card">
-            <div class="fund-card-title">Скільки мав, $</div>
-            <div class="fund-chart-box" id="capChartBox" hidden><canvas id="capChart"></canvas></div>
-            <div class="fund-hint" id="capChartEmpty">Графік з'явиться після другого збереженого стану.</div>
-            <details class="fund-details" id="capHistoryWrap" hidden>
-              <summary id="capHistorySummary">Усі записи</summary>
-              <div id="capHistory"></div>
+          <div class="card">
+            <h2 class="card-title">Скільки мав, $</h2>
+            <div class="chart-box" id="capChartBox" hidden><canvas id="capChart"></canvas></div>
+            <p class="hint" id="capChartEmpty">Графік з'явиться після другого збереженого стану.</p>
+            <details class="more" id="capHistoryWrap" hidden>
+              <summary id="capHistorySummary">Усі стани</summary>
+              <div id="capHistory" class="snaps"></div>
             </details>
           </div>
 
           <!-- КУРСИ -->
-          <div class="card fund-rates-card" id="fundRatesCard">
-            <div class="fund-rates-title">Курси валют</div>
-            <div class="fund-rates-grid" id="fundRates"></div>
-            <div class="fund-rates-updated" id="fundRatesTime">Оновлення...</div>
+          <div class="card">
+            <h2 class="card-title">Курси</h2>
+            <div class="rates" id="fundRates"></div>
+            <p class="hint" id="fundRatesTime">Оновлення…</p>
           </div>
 
           <!-- АРХІВ СТАРИХ ВНЕСКІВ -->
-          <details class="card fund-details fund-archive" id="depArchive" hidden>
+          <details class="card more archive" id="depArchive" hidden>
             <summary id="depSummary">Архів внесків</summary>
-            <div class="fund-hint">Старий журнал внесків — лише для перегляду. У прогрес до цілі не входить.</div>
+            <p class="hint">Старий журнал внесків — лише для перегляду. У прогрес до цілі не входить.</p>
             <div id="depList"></div>
           </details>
         </section>
 
         <!-- ================= ДОХОДИ ================= -->
-        <section id="tabIncome" class="fund-panel" hidden>
-          <!-- ЩО ПОКАЗУВАТИ: підсумки, графік і місяці нижче -->
-          <div class="fund-filter" role="group" aria-label="Що показувати">
-            <div>
-              <label for="incPeriod">Період</label>
-              <select id="incPeriod"><option value="12m">Останні 12 міс.</option></select>
-            </div>
-            <div>
-              <label for="incSourceFilter">Джерело</label>
-              <select id="incSourceFilter"><option value="">Усі джерела</option></select>
-            </div>
-            <button type="button" class="fund-link-btn fund-rename" id="incRenameSrc" hidden>✎ Перейменувати чи об'єднати</button>
-          </div>
-
-          <!-- ПІДСУМКИ -->
-          <div class="fund-tiles" id="incTiles"></div>
+        <section id="tabIncome" role="tabpanel" hidden>
+          <nav class="inc-nav" id="incNav" aria-label="Перейти до">
+            <button type="button" class="pill-sub active" data-jump="incFormCard" aria-current="true">Записати</button>
+            <button type="button" class="pill-sub" data-jump="incJournal">Журнал</button>
+          </nav>
 
           <!-- ФОРМА -->
-          <div class="card fund-card">
-            <div class="fund-card-title" id="incFormTitle">Додати дохід</div>
-            <div class="fund-chips" id="incChips"></div>
+          <div class="card inc-form" id="incFormCard">
+            <h2 class="card-title" id="incFormTitle">Новий запис</h2>
+            <div class="chips-wrap" id="incChipsWrap" hidden>
+              <div class="hint">Як минулого разу</div>
+              <div class="chips" id="incChips"></div>
+            </div>
 
-            <div class="fund-input-row">
-              <div>
-                <label for="incDate">Дата</label>
+            <div class="field-row">
+              <label class="field">
+                <span class="field-label">Дата</span>
                 <input type="date" id="incDate" />
-              </div>
-              <div>
-                <label for="incCurrency">Валюта</label>
+              </label>
+              <label class="field">
+                <span class="field-label">Валюта</span>
                 <select id="incCurrency">
-                  <option value="UAH">₴ Гривня</option>
-                  <option value="USD">$ Долар</option>
-                  <option value="EUR">€ Євро</option>
+                  <option value="UAH">₴ гривня</option>
+                  <option value="USD">$ долар</option>
+                  <option value="EUR">€ євро</option>
                   <option value="USDT">USDT</option>
                 </select>
-              </div>
+              </label>
             </div>
-            <div class="fund-hint fund-date-hint" id="incDateHint"></div>
+            <p class="hint" id="incDateHint"></p>
 
-            <label for="incSource">Джерело</label>
-            <input type="text" id="incSource" list="incSourceList" placeholder="Напр. Грошове забезпечення" autocomplete="off" enterkeyhint="next" />
+            <label class="field">
+              <span class="field-label">Джерело</span>
+              <input type="text" id="incSource" list="incSourceList" placeholder="Напр. грошове забезпечення" autocomplete="off" enterkeyhint="next" />
+            </label>
             <datalist id="incSourceList"></datalist>
 
-            <label for="incAmount">Сума</label>
-            <input type="number" id="incAmount" min="0" step="any" inputmode="decimal" placeholder="10000" enterkeyhint="next" />
+            <label class="field">
+              <span class="field-label">Сума</span>
+              <input type="number" id="incAmount" min="0" step="any" inputmode="decimal" placeholder="0" enterkeyhint="next" />
+            </label>
 
-            <label for="incNote">Нотатка (необов'язково)</label>
-            <input type="text" id="incNote" placeholder="Напр. продав навушники" enterkeyhint="done" />
+            <label class="field">
+              <span class="field-label">Нотатка</span>
+              <input type="text" id="incNote" placeholder="Необов'язково" enterkeyhint="done" />
+            </label>
 
-            <button type="button" id="incSave" class="primary-btn fund-save-btn">Записати</button>
-            <button type="button" id="incCancel" class="primary-btn btn-outline-danger" hidden>Скасувати редагування</button>
-          </div>
-
-          <!-- ГРАФІК -->
-          <div class="card fund-card">
-            <div class="fund-card-head">
-              <div class="fund-card-title">Дохід по місяцях</div>
-              <div class="fund-seg" role="group" aria-label="Валюта графіка">
-                <button type="button" class="active" data-cur="UAH" aria-pressed="true">₴</button>
-                <button type="button" data-cur="USD" aria-pressed="false">$</button>
-              </div>
+            <div class="actions">
+              <button type="button" id="incSave" class="btn btn-primary btn-block">Записати</button>
+              <button type="button" id="incCancel" class="btn btn-secondary btn-block" hidden>Скасувати</button>
             </div>
-            <div class="fund-chart-box" id="incChartBox" hidden><canvas id="incChart"></canvas></div>
-            <div class="fund-hint" id="incChartEmpty">Тут будуть стовпчики по місяцях, розбиті за джерелами.</div>
           </div>
 
-          <!-- МІСЯЦІ -->
-          <div class="section-title">Місяці</div>
-          <div id="incMonths"></div>
-          <div id="incEmpty" class="empty-state">Ще немає доходів. Додай перший запис вище.</div>
-
-          <button type="button" id="incExport" class="fund-export">⬇ Завантажити всі доходи (CSV)</button>
+          <!-- ЖУРНАЛ -->
+          <section class="journal" id="incJournal" aria-labelledby="incJournalTitle">
+            <div class="journal-head">
+              <h2 class="section-title" id="incJournalTitle">Журнал</h2>
+              <button type="button" class="icon-btn" id="incSettingsBtn" aria-label="Налаштування журналу">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></svg>
+              </button>
+            </div>
+            <div class="pills" id="incPeriods" role="group" aria-label="Період"></div>
+            <div class="journal-filter">
+              <button type="button" class="pill pill-select" id="incSourceBtn" aria-haspopup="dialog">Усі джерела</button>
+            </div>
+            <div class="journal-sum">
+              <div class="sum-label" id="incSumLabel">Отримано за останні 12 місяців</div>
+              <div class="sum-value" id="incSumValue">0 ₴</div>
+              <div class="sum-extra" id="incSumExtra"></div>
+              <div class="sum-meta" id="incSumMeta"></div>
+            </div>
+            <div id="incList" class="journal-list"></div>
+            <div id="incEmpty" class="empty" hidden></div>
+          </section>
         </section>
       </div>
+    </main>
+
+    <!-- НИЖНЯ ПАНЕЛЬ: налаштування журналу, запис -->
+    <div id="sheetScrim" class="scrim sheet-scrim"></div>
+    <div id="sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabindex="-1" hidden>
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-head">
+        <h2 class="sheet-title" id="sheetTitle"></h2>
+        <button type="button" class="icon-btn" id="sheetClose" aria-label="Закрити">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
+      </div>
+      <div class="sheet-body" id="sheetBody"></div>
     </div>
 
-    <div id="fundToast" class="fund-toast" role="status" aria-live="polite"></div>
+    <div id="fundToast" class="toast" role="status" aria-live="polite"></div>
 
     <script type="module" src="fund.js"></script>
     <script src="../music.js"></script>

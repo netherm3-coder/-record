@@ -1,21 +1,22 @@
 // ================================================================
-//  fund/fund.js — Фундамент: капітал («що маю зараз») і доходи по місяцях
+//  fund/fund.js — Фундамент: капітал («що маю зараз») і доходи — сухий журнал
 //  Firestore — усе лише для адміна (див. firestore.rules):
 //    fund_snapshots/{YYYY-MM-DD} { date, accounts:[{name, currency, amount}],
 //                                   totalUSD, totalUAH, rates, createdAt, updatedAt }
 //    fund_settings/main          { inflationRate, updatedAt }
-//    income_logs/{auto}          { date:"YYYY-MM-DD", month:"YYYY-MM" (з дати — за ним звіти),
-//                                   source, amount, currency, rateUSD, rateEUR, amountUAH,
-//                                   amountUSD, note, createdAt, updatedAt }
-//                                   Ранні записи мають лише month, без date.
-//    fund_deposits/{auto}        старий журнал внесків — тепер лише архів для перегляду
+//    income_logs/{auto}          { date:"YYYY-MM-DD", month:"YYYY-MM" (з дати — за ним журнал),
+//                                   source, amount, currency, note, createdAt, updatedAt }
+//                                   Старіші записи мають ще amountUAH/amountUSD/rateUSD/rateEUR —
+//                                   журнал їх не читає, а при редагуванні запису вони прибираються.
+//                                   Найперші записи мають лише month, без date.
+//    fund_deposits/{auto}        старий журнал внесків — лише архів для перегляду
 // ================================================================
 
 import { firebaseConfig } from "../firebase-config.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
 import {
   collection, addDoc, updateDoc, setDoc, deleteDoc, doc, onSnapshot, query, orderBy, limit,
-  writeBatch, initializeFirestore, persistentLocalCache,
+  writeBatch, deleteField, initializeFirestore, persistentLocalCache,
 } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 import {
   getAuth, initializeAuth, onAuthStateChanged,
@@ -41,6 +42,7 @@ try {
 }
 
 const $ = (id) => document.getElementById(id);
+const reduceMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 // ================= СТАН =================
 // Оголошено до будь-яких викликів рендеру: інакше звернення до let до його
@@ -53,19 +55,37 @@ let snapshots = [];        // fund_snapshots, від нових до стари�
 let deposits = [];         // старі fund_deposits (архів)
 let incomes = [];          // income_logs
 let capChart = null;
-let incomeChart = null;
 let editingIncomeId = null;
-let chartCur = "UAH";      // валюта графіка доходів
-// Перегляд доходів (запам'ятовується на пристрої):
-// період "12m" — останні 12 місяців, "all" — увесь час, "2025" — рік; джерело "" — усі
-let incPeriod = (() => { try { return localStorage.getItem("fundIncPeriod") || "12m"; } catch (e) { return "12m"; } })();
-let incSource = (() => { try { return localStorage.getItem("fundIncSource") || ""; } catch (e) { return ""; } })();
+// Журнал (запам'ятовується на телефоні): період "12m" — останні 12 місяців,
+// "all" — увесь час, "2025" — рік; джерело "" — усі; валюта нового запису
+let incPeriod = loadPref("fundIncPeriod", "12m");
+let incSource = loadPref("fundIncSource", "");
+let incCurrency = loadPref("fundIncCurrency", "UAH");
 let incomesLoaded = false; // поки дані не прийшли, збережений фільтр не перевіряємо
-const monthOpen = new Map(); // місяць → розгорнутий чи ні, як залишив; без запису — розгорнутий лише найновіший
 // Синхронізація: { cache, pending } по колекціях — для рядка статусу
 const sync = {};
 let listenFailed = false;  // помилку доступу в статусі не перетираємо
 let offlineTimer = null;
+let sheetOpener = null;    // куди повернути фокус після панелі
+let sheetSeq = 0;
+
+function loadPref(key, def) { try { return localStorage.getItem(key) || def; } catch (e) { return def; } }
+function savePref(key, v) { try { localStorage.setItem(key, v); } catch (e) {} }
+
+// ================= ЗНАЧКИ =================
+const svg = (d) => '<svg viewBox="0 0 24 24" aria-hidden="true">' + d + "</svg>";
+const ICON = {
+  sun: svg('<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4"/>'),
+  moon: svg('<path d="M20 14.6A8 8 0 1 1 9.4 4a6.4 6.4 0 0 0 10.6 10.6z"/>'),
+  pencil: svg('<path d="M4 20h4L18.5 9.5a2.8 2.8 0 0 0-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/>'),
+  trash: svg('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'),
+  clock: svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'),
+  check: svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+  chevron: svg('<path d="M6 9l6 6 6-6"/>'),
+  download: svg('<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>'),
+  close: svg('<path d="M6 6l12 12M18 6L6 18"/>'),
+};
+const PENDING = '<span class="pending">' + ICON.clock + "не в хмарі</span>";
 
 // ================= ЦІЛЬ =================
 const BASE_GOAL_USD = 200000;
@@ -78,12 +98,12 @@ function adjustedTarget() {
   return BASE_GOAL_USD * Math.pow(1 + inflationRate, years);
 }
 
-// ================= КУРСИ =================
+// ================= КУРСИ (для капіталу) =================
 let rates = {
-  usdUah: parseFloat(localStorage.getItem("fund_usdUah")) || 41.5,
-  eurUah: parseFloat(localStorage.getItem("fund_eurUah")) || 45.0,
-  btcUsd: parseFloat(localStorage.getItem("fund_btcUsd")) || 65000,
-  goldPerGram: parseFloat(localStorage.getItem("fund_goldGram")) || 95,
+  usdUah: parseFloat(loadPref("fund_usdUah", "")) || 41.5,
+  eurUah: parseFloat(loadPref("fund_eurUah", "")) || 45.0,
+  btcUsd: parseFloat(loadPref("fund_btcUsd", "")) || 65000,
+  goldPerGram: parseFloat(loadPref("fund_goldGram", "")) || 95,
 };
 
 // Валюти рахунків у «Що маю»
@@ -114,31 +134,24 @@ async function fetchJSON(url, ms = 6000) {
   }
 }
 
-// Курс НБУ на сьогодні — одразу в кеш курсів на дату: запис сьогоднішнього доходу
-// тоді не чекає ще одного запиту (на поганому зв'язку це секунди)
-function cacheNbuToday(valcode, item) {
-  const m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(item && item.exchangedate || "");
-  if (m && item.rate > 0) localStorage.setItem("fund_nbu_" + valcode + "_" + m[3] + m[2] + m[1], item.rate);
-}
-
 async function fetchRates() {
   try {
     const d = await fetchJSON("https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?valcode=USD&json");
-    if (d?.[0]?.rate) { rates.usdUah = d[0].rate; localStorage.setItem("fund_usdUah", rates.usdUah); cacheNbuToday("USD", d[0]); }
+    if (d?.[0]?.rate) { rates.usdUah = d[0].rate; savePref("fund_usdUah", rates.usdUah); }
   } catch (e) {}
   try {
     const d = await fetchJSON("https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?valcode=EUR&json");
-    if (d?.[0]?.rate) { rates.eurUah = d[0].rate; localStorage.setItem("fund_eurUah", rates.eurUah); cacheNbuToday("EUR", d[0]); }
+    if (d?.[0]?.rate) { rates.eurUah = d[0].rate; savePref("fund_eurUah", rates.eurUah); }
   } catch (e) {}
   try {
     const d = await fetchJSON("https://api.coingecko.com/api/v3/simple/price?ids=bitcoin&vs_currencies=usd");
-    if (d?.bitcoin?.usd) { rates.btcUsd = d.bitcoin.usd; localStorage.setItem("fund_btcUsd", rates.btcUsd); }
+    if (d?.bitcoin?.usd) { rates.btcUsd = d.bitcoin.usd; savePref("fund_btcUsd", rates.btcUsd); }
   } catch (e) {}
   try {
     const d = await fetchJSON("https://data-asg.goldprice.org/dbXRates/USD");
     if (d?.items?.[0]?.xauPrice > 0) {
       rates.goldPerGram = Math.round((d.items[0].xauPrice / 31.1035) * 100) / 100;
-      localStorage.setItem("fund_goldGram", rates.goldPerGram);
+      savePref("fund_goldGram", rates.goldPerGram);
     }
   } catch (e) {}
 
@@ -149,37 +162,15 @@ async function fetchRates() {
 
 function renderRates() {
   $("fundRates").innerHTML =
-    rateItem("USD / UAH", fmtDec(rates.usdUah, 4) + " ₴") +
-    rateItem("EUR / UAH", fmtDec(rates.eurUah, 4) + " ₴") +
-    rateItem("BTC / USD", "$" + fmtInt(rates.btcUsd)) +
-    rateItem("Au / USD", "$" + fmtDec(rates.goldPerGram, 2) + " / г");
+    rateRow("USD/UAH", fmtDec(rates.usdUah, 4) + " ₴") +
+    rateRow("EUR/UAH", fmtDec(rates.eurUah, 4) + " ₴") +
+    rateRow("BTC/USD", "$" + fmtInt(rates.btcUsd)) +
+    rateRow("Золото, 1 г", "$" + fmtDec(rates.goldPerGram, 2));
   const now = new Date();
-  $("fundRatesTime").textContent = "Оновлено: " + pad2(now.getHours()) + ":" + pad2(now.getMinutes()) + ":" + pad2(now.getSeconds());
+  $("fundRatesTime").textContent = "Оновлено о " + pad2(now.getHours()) + ":" + pad2(now.getMinutes());
 }
-function rateItem(pair, val) {
-  return '<div class="fund-rate-item"><div class="fund-rate-pair">' + pair + '</div><div class="fund-rate-val">' + val + "</div></div>";
-}
-
-// Курс НБУ на дату (YYYYMMDD) — для доходів минулих місяців. Кешується.
-async function nbuRate(valcode, ymd) {
-  const key = "fund_nbu_" + valcode + "_" + ymd;
-  const cached = parseFloat(localStorage.getItem(key));
-  if (cached > 0) return cached;
-  try {
-    const d = await fetchJSON("https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?valcode=" + valcode + "&date=" + ymd + "&json", 5000);
-    const r = d?.[0]?.rate;
-    if (r > 0) { localStorage.setItem(key, r); return r; }
-  } catch (e) {}
-  return null;
-}
-
-// Курс НБУ на дату доходу (майбутня дата — сьогоднішній курс)
-async function ratesForDate(iso, currency) {
-  const day = iso < todayISO() ? iso : todayISO();
-  const ymd = day.replace(/-/g, "");
-  // Обидва запити разом: без зв'язку кожен чекає до 5 с
-  const [usd, eur] = await Promise.all([nbuRate("USD", ymd), currency === "EUR" ? nbuRate("EUR", ymd) : null]);
-  return { usdUah: usd || rates.usdUah, eurUah: eur || rates.eurUah };
+function rateRow(pair, val) {
+  return '<div class="rate-row"><span class="rate-pair">' + pair + '</span><span class="rate-val">' + val + "</span></div>";
 }
 
 // ================= ХЕЛПЕРИ =================
@@ -198,20 +189,25 @@ function esc(s) {
 function todayISO() { const d = new Date(); return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate()); }
 function monthKey(d = new Date()) { return d.getFullYear() + "-" + pad2(d.getMonth() + 1); }
 function shiftMonth(k, delta) { const [y, m] = k.split("-").map(Number); return monthKey(new Date(y, m - 1 + delta, 1)); }
+// 1 запис, 2 записи, 5 записів
+function plural(n, one, few, many) {
+  const a = Math.abs(n) % 100, b = a % 10;
+  if (b === 1 && a !== 11) return one;
+  if (b >= 2 && b <= 4 && (a < 12 || a > 14)) return few;
+  return many;
+}
 
 const MONTHS = ["Січень", "Лютий", "Березень", "Квітень", "Травень", "Червень", "Липень", "Серпень", "Вересень", "Жовтень", "Листопад", "Грудень"];
 const MONTHS_GEN = ["січня", "лютого", "березня", "квітня", "травня", "червня", "липня", "серпня", "вересня", "жовтня", "листопада", "грудня"];
-const MONTHS_SHORT = ["січ", "лют", "бер", "кві", "тра", "чер", "лип", "сер", "вер", "жов", "лис", "гру"];
+const WEEKDAYS = ["нд", "пн", "вт", "ср", "чт", "пт", "сб"];
+const WEEKDAYS_FULL = ["неділя", "понеділок", "вівторок", "середа", "четвер", "пʼятниця", "субота"];
 function monthName(k) { const [y, m] = k.split("-").map(Number); return MONTHS[m - 1] + " " + y; }
-function monthGen(k) { const [, m] = k.split("-").map(Number); return MONTHS_GEN[m - 1]; }
-function monthShort(k, withYear) { const [y, m] = k.split("-").map(Number); return MONTHS_SHORT[m - 1] + (withYear ? " " + String(y).slice(2) : ""); }
-function monthLower(k) { const [, m] = k.split("-").map(Number); return MONTHS[m - 1].toLowerCase(); }
-function daysInMonth(k) { const [y, m] = k.split("-").map(Number); return new Date(y, m, 0).getDate(); }
 // «05.12», а з іншого року — «05.12.25»
 function shortDate(iso) {
   const f = fmtDate(iso);
   return String(iso).slice(0, 4) === String(new Date().getFullYear()) ? f.slice(0, 5) : f.slice(0, 6) + f.slice(8);
 }
+function isoToDate(iso) { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d); }
 
 // Сума у своїй валюті: «12 000 ₴», «$450», «0,0123 BTC», «10 г золота»
 function fmtAmount(amount, cur) {
@@ -222,16 +218,16 @@ function fmtAmount(amount, cur) {
     case "USDT": return fmtUpTo(amount, 2) + " USDT";
     case "BTC": return fmtUpTo(amount, 8) + " BTC";
     case "XAU": return fmtUpTo(amount, 2) + " г золота";
-    default: return fmtUpTo(amount, 2);
+    default: return fmtUpTo(amount, 2) + (cur ? " " + cur : "");
   }
 }
 function fmtUSD(n) { return "$" + (Math.abs(n) < 100 ? fmtUpTo(n, 2) : fmtInt(n)); }
 
-// kind: "" — звичайний, "warn" — офлайн/не в хмарі, "err" — помилка
+// kind: "" — нейтральний, "ok", "warn" — офлайн/не в хмарі, "err" — помилка
 function setStatus(text, kind = "") {
   const el = $("status");
   el.textContent = text;
-  el.className = "status-bar" + (kind ? " " + kind : "");
+  el.className = "status" + (kind ? " status-" + kind : "");
 }
 
 let toastTimer = null;
@@ -252,7 +248,7 @@ function toastErr(err) {
 
 // Запис у базу: сервер чекаємо не довше 2,5 с. Без мережі запис уже лежить
 // у кеші телефона й сам піде в хмару, коли з'явиться зв'язок.
-const OFFLINE_NOTE = " · офлайн, синхронізується пізніше";
+const OFFLINE_NOTE = ". Офлайн — піде в хмару, коли буде зв'язок";
 async function commit(promise) {
   const res = await Promise.race([
     promise.then(() => "ok"),
@@ -262,35 +258,42 @@ async function commit(promise) {
   return res;
 }
 
+function scrollToEl(el) { el.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" }); }
+
 // ================= ТЕМА =================
 const themeBtn = $("themeToggle");
-const savedTheme = localStorage.getItem("workoutTheme") || "dark";
-document.documentElement.setAttribute("data-theme", savedTheme);
-themeBtn.innerText = savedTheme === "dark" ? "☀️" : "🌙";
+function applyTheme(theme) {
+  document.documentElement.setAttribute("data-theme", theme);
+  const dark = theme !== "light";
+  themeBtn.innerHTML = dark ? ICON.sun : ICON.moon;
+  themeBtn.setAttribute("aria-label", dark ? "Світла тема" : "Темна тема");
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", dark ? "#000000" : "#ffffff");
+}
+applyTheme(loadPref("workoutTheme", "dark") === "light" ? "light" : "dark");
 themeBtn.addEventListener("click", () => {
-  const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
-  document.documentElement.setAttribute("data-theme", next);
-  localStorage.setItem("workoutTheme", next);
-  themeBtn.innerText = next === "dark" ? "☀️" : "🌙";
+  const next = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
+  savePref("workoutTheme", next);
+  applyTheme(next);
   renderCapChart(true);
-  renderIncomeChart(true);
 });
 
 // ================= ДОСТУП =================
-// Фундамент бачить лише власник: гостям — заглушка, жодних запитів до бази
+// Фундамент бачить лише власник: гостям — заглушка, жодних запитів до бази.
+// Слухач входу підключається в самому кінці файлу (див. СТАРТ), коли все вже оголошено.
 
-onAuthStateChanged(auth, (user) => {
+function onAuth(user) {
   isAdmin = !!user;
   $("fundLocked").hidden = isAdmin;
   $("fundApp").hidden = !isAdmin;
   if (isAdmin) start();
-  else { stop(); setStatus("Лише для власника"); }
-});
+  else { stop(); closeSheet(); setStatus("Лише для власника"); }
+}
 
 function start() {
   if (unsubs.length) return;
   listenFailed = false;
-  setStatus("Підключення...");
+  setStatus("Підключення…");
   renderRates();
   renderCapital();
   renderIncome();
@@ -311,7 +314,7 @@ function start() {
     renderCapital();
   }, onListenError));
 
-  unsubs.push(onSnapshot(query(collection(db, "income_logs"), orderBy("month", "desc"), limit(2000)), { includeMetadataChanges: true }, (snap) => {
+  unsubs.push(onSnapshot(query(collection(db, "income_logs"), orderBy("month", "desc"), limit(3000)), { includeMetadataChanges: true }, (snap) => {
     incomes = snap.docs.map((d) => ({ id: d.id, ...d.data(), _pending: d.metadata.hasPendingWrites }));
     incomesLoaded = true;
     sync.incomes = { cache: snap.metadata.fromCache, pending: snap.metadata.hasPendingWrites };
@@ -341,12 +344,12 @@ function updateSync() {
   clearTimeout(offlineTimer);
   if (s.some((x) => x.pending)) {
     const n = snapshots.filter((x) => x._pending).length + incomes.filter((x) => x._pending).length;
-    setStatus("⏳ Не в хмарі" + (n ? ": " + n : "") + " — відправиться, коли буде зв'язок", "warn");
+    setStatus("Не в хмарі" + (n ? ": " + n : "") + " — відправиться, коли буде зв'язок", "warn");
   } else if (s.some((x) => x.cache)) {
     // Перша відповідь завжди з кешу, сервер — за мить: «офлайн» лише якщо його довго немає
     offlineTimer = setTimeout(() => setStatus("Офлайн — показано збережене на телефоні", "warn"), 2500);
   } else {
-    setStatus("Хмара синхронізована");
+    setStatus("Синхронізовано", "ok");
   }
 }
 
@@ -359,8 +362,8 @@ function onListenError(err) {
     if (!rulesWarned) {
       rulesWarned = true;
       const n = document.createElement("div");
-      n.className = "card fund-rules-notice";
-      n.innerHTML = "Firestore не пускає до даних фундаменту. Онови правила: рядки " +
+      n.className = "notice";
+      n.innerHTML = "Firestore не пускає до даних фундаменту. Онови правила: колекції " +
         "<b>fund_snapshots</b>, <b>fund_settings</b>, <b>income_logs</b> — лише для адміна.";
       $("fundApp").prepend(n);
     }
@@ -379,9 +382,10 @@ function setTab(name) {
   });
   $("tabCapital").hidden = tab !== "capital";
   $("tabIncome").hidden = tab !== "income";
-  try { localStorage.setItem("fundTab", tab); } catch (e) {}
-  // Графіки малюємо, коли вкладка видима — інакше Chart.js рахує розмір 0×0
-  if (tab === "income") renderIncomeChart(true); else renderCapChart(true);
+  savePref("fundTab", tab);
+  // Графік малюємо, коли вкладка видима — інакше Chart.js рахує розмір 0×0
+  if (tab === "capital") renderCapChart(true);
+  else updateNav();
 }
 document.querySelectorAll(".fund-tab").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
 
@@ -392,11 +396,11 @@ function snapLiveUSD(s) {
 }
 
 function daysAgoText(iso) {
-  const [y, m, d] = iso.split("-").map(Number);
-  const days = Math.round((new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate()) - new Date(y, m - 1, d)) / 864e5);
+  const now = new Date();
+  const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - isoToDate(iso)) / 864e5);
   if (days <= 0) return "сьогодні";
   if (days === 1) return "вчора";
-  return days + " дн. тому";
+  return days + " " + plural(days, "день", "дні", "днів") + " тому";
 }
 
 function renderCapital(withChart = true) {
@@ -407,45 +411,46 @@ function renderCapital(withChart = true) {
 
   // Ціль: база в цінах квітня 2025 + скільки це сьогодні
   $("fundGoalBase").textContent = "$" + fmtInt(BASE_GOAL_USD);
-  $("fundGoalSub").innerHTML = "у цінах квітня 2025 · сьогодні ≈ <b>$" + fmtInt(target) + "</b>";
-  $("inflToggle").textContent = "Інфляція долара: " + fmtUpTo(inflationRate * 100, 2) + "% на рік ✎";
+  $("fundGoalSub").innerHTML = "у цінах квітня 2025, сьогодні це <b>$" + fmtInt(target) + "</b>";
+  $("inflText").textContent = "Інфляція долара " + fmtUpTo(inflationRate * 100, 2) + "% на рік";
 
   $("fundBarFill").style.width = Math.min(pct, 100) + "%";
   $("fundPercent").textContent = pct > 0 && pct < 0.01 ? "< 0,01%" : fmtDec(pct, 2) + "%";
   $("capUSD").textContent = fmtUSD(totalUSD);
-  $("capUAH").innerHTML = fmtInt(totalUSD * rates.usdUah) + " <span>₴</span>";
+  $("capUAH").textContent = fmtInt(totalUSD * rates.usdUah) + " ₴";
 
-  // Зміна між двома останніми станами; від якої дати — підписано (підказка title на телефоні не видна)
+  // Зміна між двома останніми станами; від якої дати — підписано
   const dEl = $("capDelta");
   if (snapshots.length >= 2) {
     const d = num(snapshots[0].totalUSD) - num(snapshots[1].totalUSD);
     dEl.textContent = fmtSigned(d, fmtUSD);
-    dEl.className = "fund-cur-value " + (d >= 0 ? "fund-pnl-positive" : "fund-pnl-negative");
+    dEl.className = "stat-value " + (d > 0 ? "text-up" : d < 0 ? "text-down" : "");
     $("capDeltaRef").textContent = "від " + shortDate(snapshots[1].date);
   } else {
     dEl.textContent = "—";
-    dEl.className = "fund-cur-value";
+    dEl.className = "stat-value";
     $("capDeltaRef").textContent = "";
   }
 
   const remain = Math.max(target - totalUSD, 0);
-  $("fundRemaining").innerHTML = "Залишилось: <b>$" + fmtInt(remain) + "</b> (~" + fmtInt(remain * rates.usdUah) + " ₴)";
+  $("fundRemaining").innerHTML = "Залишилось <b>$" + fmtInt(remain) + "</b>";
 
   // Рахунки
   if (!s) {
     $("capAsOf").textContent = "Ще не записано. Натисни «Оновити стан» і впиши, що маєш.";
     $("capAccounts").innerHTML = "";
   } else {
-    $("capAsOf").textContent = "Стан на " + fmtDate(s.date) + " (" + daysAgoText(s.date) + ") · суми в $ — за сьогоднішнім курсом" +
-      (s._pending ? " · ⏳ ще не в хмарі" : "");
+    $("capAsOf").innerHTML = "Стан на " + fmtDate(s.date) + ", " + daysAgoText(s.date) +
+      ". Долари — за сьогоднішнім курсом." + (s._pending ? " " + PENDING : "");
     const rows = (s.accounts || []).map((a) => ({ ...a, usd: toUSD(a.amount, a.currency) }))
       .sort((x, y) => y.usd - x.usd);
     $("capAccounts").innerHTML = rows.map((a) => {
       const share = totalUSD > 0 ? Math.round((a.usd / totalUSD) * 100) : 0;
-      return '<div class="fund-acc">' +
-        '<div class="fund-acc-name">' + esc(a.name) + "</div>" +
-        '<div class="fund-acc-amt">' + fmtAmount(a.amount, a.currency) + "</div>" +
-        '<div class="fund-acc-usd">' + (a.currency === "USD" || a.currency === "USDT" ? "" : "≈ " + fmtUSD(a.usd) + " · ") + share + "%</div>" +
+      return '<div class="acc">' +
+        '<div class="acc-main"><div class="acc-name">' + esc(a.name) + '</div><div class="acc-share">' + share + "%</div></div>" +
+        '<div class="acc-side"><div class="acc-amt">' + fmtAmount(a.amount, a.currency) + "</div>" +
+          (a.currency === "USD" || a.currency === "USDT" ? "" : '<div class="acc-usd">≈ ' + fmtUSD(a.usd) + "</div>") +
+        "</div>" +
       "</div>";
     }).join("");
   }
@@ -457,18 +462,16 @@ function renderCapital(withChart = true) {
 function renderCapHistory() {
   const wrap = $("capHistoryWrap");
   wrap.hidden = snapshots.length === 0;
-  $("capHistorySummary").textContent = "Усі записи стану (" + snapshots.length + ")";
+  $("capHistorySummary").textContent = "Усі стани (" + snapshots.length + ")";
   $("capHistory").innerHTML = snapshots.map((s) =>
-    '<div class="fund-snap">' +
-      '<div class="fund-snap-main">' +
-        '<div class="fund-snap-date">' + fmtDate(s.date) + (s._pending ? ' <span class="fund-pending">⏳ ще не в хмарі</span>' : "") + "</div>" +
-        '<div class="fund-snap-sum">' + fmtUSD(num(s.totalUSD)) + " · " + fmtInt(s.totalUAH) + " ₴</div>" +
-        '<div class="fund-snap-acc">' + (s.accounts || []).map((a) => esc(a.name)).join(", ") + "</div>" +
+    '<div class="snap">' +
+      '<div class="snap-main">' +
+        '<div class="snap-date">' + fmtDate(s.date) + (s._pending ? PENDING : "") + "</div>" +
+        '<div class="snap-sum">' + fmtUSD(num(s.totalUSD)) + "<span>" + fmtInt(s.totalUAH) + " ₴</span></div>" +
+        '<div class="snap-acc">' + (s.accounts || []).map((a) => esc(a.name)).join(", ") + "</div>" +
       "</div>" +
-      '<div class="fund-snap-actions">' +
-        '<button type="button" class="btn-edit" data-edit-snap="' + esc(s.id) + '" aria-label="Виправити стан на ' + fmtDate(s.date) + '">✎</button>' +
-        '<button type="button" class="btn-del" data-del-snap="' + esc(s.id) + '" aria-label="Видалити стан на ' + fmtDate(s.date) + '">✖</button>' +
-      "</div>" +
+      '<button type="button" class="icon-btn icon-btn-sm" data-edit-snap="' + esc(s.id) + '" aria-label="Виправити стан на ' + fmtDate(s.date) + '">' + ICON.pencil + "</button>" +
+      '<button type="button" class="icon-btn icon-btn-sm danger" data-del-snap="' + esc(s.id) + '" aria-label="Видалити стан на ' + fmtDate(s.date) + '">' + ICON.trash + "</button>" +
     "</div>"
   ).join("");
   $("capHistory").querySelectorAll("[data-edit-snap]").forEach((b) => b.addEventListener("click", () => {
@@ -486,10 +489,10 @@ function renderCapHistory() {
 }
 
 function cssVar(name, fallback) {
-  return getComputedStyle(document.body).getPropertyValue(name).trim() || fallback;
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 }
 
-// Chart.js з CDN; без інтернету при відкритті сторінки він не завантажиться
+// Chart.js з CDN; без інтернету при відкритті сторінки він може не завантажитись
 const CHART_MISSING = "Графік не завантажився — немає інтернету. Онови сторінку, коли з'явиться зв'язок.";
 
 // animate — лише коли графік з'являється чи його перемикаєш сам; оновлення даних
@@ -506,23 +509,25 @@ function renderCapChart(animate = false) {
   if (!canDraw || $("tabCapital").hidden) return;
 
   const pts = snapshots.slice().reverse();
-  const text = cssVar("--text-muted", "#94a3b8");
-  const grid = cssVar("--border", "rgba(255,255,255,0.1)");
-  const line = cssVar("--highlight", "#f59e0b");
-  const surface = cssVar("--bg-color", "#0f172a");
+  const tick = cssVar("--text-2", "#8a8d93");
+  const grid = cssVar("--line", "#232429");
+  const line = cssVar("--accent", "#fe9c2d");
+  const surface = cssVar("--surface", "#131416");
+  const font = { family: "Inter, system-ui, sans-serif", size: 12 };
   capChart = new Chart($("capChart"), {
     type: "line",
     data: {
-      labels: pts.map((s) => fmtDate(s.date).slice(0, 6) + fmtDate(s.date).slice(8)),
+      labels: pts.map((s) => shortDate(s.date)),
       datasets: [{
         data: pts.map((s) => Math.round(num(s.totalUSD) * 100) / 100),
         borderColor: line,
         backgroundColor: line,
         borderWidth: 2,
-        pointRadius: 4,
+        pointRadius: 3,
         pointHoverRadius: 6,
         pointBorderColor: surface,
         pointBorderWidth: 2,
+        pointHitRadius: 16,
         tension: 0.25,
         fill: false,
       }],
@@ -535,15 +540,18 @@ function renderCapChart(animate = false) {
       plugins: {
         legend: { display: false },
         tooltip: {
+          displayColors: false,
+          titleFont: { ...font, weight: "600" },
+          bodyFont: font,
           callbacks: {
             title: (items) => "Стан на " + fmtDate(pts[items[0].dataIndex].date),
-            label: (c) => fmtUSD(c.parsed.y) + " · " + fmtInt(pts[c.dataIndex].totalUAH) + " ₴",
+            label: (c) => fmtUSD(c.parsed.y) + ", " + fmtInt(pts[c.dataIndex].totalUAH) + " ₴",
           },
         },
       },
       scales: {
-        x: { ticks: { color: text, font: { family: "Nunito" }, maxRotation: 0, autoSkip: true }, grid: { display: false } },
-        y: { beginAtZero: true, ticks: { color: text, font: { family: "Nunito" }, callback: (v) => "$" + fmtInt(v) }, grid: { color: grid } },
+        x: { ticks: { color: tick, font, maxRotation: 0, autoSkip: true }, grid: { display: false }, border: { display: false } },
+        y: { beginAtZero: true, ticks: { color: tick, font, maxTicksLimit: 5, callback: (v) => "$" + fmtInt(v) }, grid: { color: grid }, border: { display: false } },
       },
     },
   });
@@ -553,6 +561,8 @@ function renderCapChart(animate = false) {
 $("inflToggle").addEventListener("click", () => {
   const ed = $("inflEditor");
   ed.hidden = !ed.hidden;
+  $("inflToggle").setAttribute("aria-expanded", ed.hidden ? "false" : "true");
+  $("inflToggle").textContent = ed.hidden ? "Змінити" : "Сховати";
   if (!ed.hidden) $("inflRate").value = fmtUpTo(inflationRate * 100, 2).replace(",", ".");
 });
 $("inflSave").addEventListener("click", async () => {
@@ -561,6 +571,8 @@ $("inflSave").addEventListener("click", async () => {
   inflationRate = v / 100;
   renderCapital();
   $("inflEditor").hidden = true;
+  $("inflToggle").setAttribute("aria-expanded", "false");
+  $("inflToggle").textContent = "Змінити";
   try {
     const res = await commit(setDoc(doc(db, "fund_settings", "main"), { inflationRate, updatedAt: Date.now() }, { merge: true }));
     toast("Інфляцію збережено: " + fmtUpTo(v, 2) + "%" + (res === "slow" ? OFFLINE_NOTE : ""));
@@ -574,31 +586,31 @@ function currencyOptions(sel) {
 
 function addRow(a = {}) {
   const row = document.createElement("div");
-  row.className = "fund-row";
+  row.className = "edit-row";
   row.innerHTML =
-    '<input type="text" class="fund-row-name" placeholder="Назва, напр. Моно" autocomplete="off" value="' + esc(a.name || "") + '" />' +
-    '<div class="fund-row-line">' +
-      '<input type="number" class="fund-row-amount" placeholder="Сума" min="0" step="any" inputmode="decimal" value="' + (a.amount !== undefined ? esc(a.amount) : "") + '" />' +
-      '<select class="fund-row-cur">' + currencyOptions(a.currency || "UAH") + "</select>" +
-      '<button type="button" class="fund-row-del" aria-label="Прибрати рахунок">✕</button>' +
+    '<input type="text" class="input row-name" placeholder="Назва, напр. Моно" autocomplete="off" aria-label="Назва рахунку" value="' + esc(a.name || "") + '" />' +
+    '<div class="edit-line">' +
+      '<input type="number" class="input row-amount" placeholder="Сума" min="0" step="any" inputmode="decimal" aria-label="Сума" value="' + (a.amount !== undefined ? esc(a.amount) : "") + '" />' +
+      '<select class="input row-cur" aria-label="Валюта">' + currencyOptions(a.currency || "UAH") + "</select>" +
+      '<button type="button" class="icon-btn icon-btn-sm row-del" aria-label="Прибрати рахунок">' + ICON.close + "</button>" +
     "</div>";
-  row.querySelector(".fund-row-del").addEventListener("click", () => { row.remove(); updateEditorTotal(); });
+  row.querySelector(".row-del").addEventListener("click", () => { row.remove(); updateEditorTotal(); });
   row.querySelectorAll("input, select").forEach((el) => el.addEventListener("input", updateEditorTotal));
   $("capRows").appendChild(row);
   return row;
 }
 
 function readRows() {
-  return [...$("capRows").querySelectorAll(".fund-row")].map((r) => ({
-    name: r.querySelector(".fund-row-name").value.trim(),
-    amountRaw: r.querySelector(".fund-row-amount").value.trim(),
-    currency: r.querySelector(".fund-row-cur").value,
+  return [...$("capRows").querySelectorAll(".edit-row")].map((r) => ({
+    name: r.querySelector(".row-name").value.trim(),
+    amountRaw: r.querySelector(".row-amount").value.trim(),
+    currency: r.querySelector(".row-cur").value,
   }));
 }
 
 function updateEditorTotal() {
   const usd = readRows().reduce((t, r) => t + toUSD(num(r.amountRaw), r.currency), 0);
-  $("capEditorTotal").textContent = "Разом: " + fmtUSD(usd) + " · " + fmtInt(usd * rates.usdUah) + " ₴ (за поточними курсами)";
+  $("capEditorTotal").textContent = "Разом " + fmtUSD(usd) + ", " + fmtInt(usd * rates.usdUah) + " ₴ за поточними курсами";
 }
 
 function updateDateHint() {
@@ -620,7 +632,7 @@ function openEditor(fix = null) {
   $("capEditor").hidden = false;
   $("capEditBtn").hidden = true;
   $("capAccounts").hidden = true;
-  if (fix) $("capEditor").scrollIntoView({ behavior: "smooth", block: "start" });
+  if (fix) scrollToEl($("capEditor"));
 }
 function closeEditor() {
   $("capEditor").hidden = true;
@@ -629,7 +641,7 @@ function closeEditor() {
 }
 $("capEditBtn").addEventListener("click", () => openEditor());
 $("capCancel").addEventListener("click", closeEditor);
-$("capAddRow").addEventListener("click", () => { addRow().querySelector(".fund-row-name").focus(); });
+$("capAddRow").addEventListener("click", () => { addRow().querySelector(".row-name").focus(); });
 
 $("capSave").addEventListener("click", async () => {
   const date = $("capDate").value;
@@ -660,7 +672,7 @@ $("capSave").addEventListener("click", async () => {
 
   const btn = $("capSave");
   btn.disabled = true;
-  btn.textContent = "Збереження...";
+  btn.textContent = "Збереження…";
   try {
     const res = await commit(setDoc(doc(db, "fund_snapshots", date), data));
     closeEditor();
@@ -681,80 +693,41 @@ function renderArchive() {
   $("depList").innerHTML = deposits.map((d) => {
     const cur = d.currency || "UAH";
     const amount = d.originalAmount || d.amountUAH || 0;
-    return '<div class="fund-dep">' +
-      '<span class="fund-dep-amt">+' + fmtAmount(amount, cur) + "</span>" +
-      '<span class="fund-dep-date">' + fmtDate(d.date) + "</span>" +
-      (d.note ? '<div class="fund-dep-note">' + esc(d.note) + "</div>" : "") +
+    return '<div class="dep">' +
+      '<span class="dep-amt">+' + fmtAmount(amount, cur) + "</span>" +
+      '<span class="dep-date">' + fmtDate(d.date) + "</span>" +
+      (d.note ? '<div class="dep-note">' + esc(d.note) + "</div>" : "") +
     "</div>";
   }).join("");
 }
 
-// ================= ДОХОДИ =================
+// ================= ДОХОДИ: СУХИЙ ЖУРНАЛ =================
+// Лише те, що отримав: дата, джерело, сума у своїй валюті, нотатка.
+// Жодних курсів і перерахунків — підсумки окремо по кожній валюті.
 
-// Категоріальна палітра (dataviz: перевірена на дальтонізм, порядок фіксований).
-// 7 кольорів для джерел + сірий для «Інше».
-const SERIES = {
-  dark: ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef"],
-  light: ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2"],
-};
-const OTHER_COLOR = { dark: "#64748b", light: "#94a3b8" };
+const CUR_ORDER = ["UAH", "USD", "EUR", "USDT"];
+const CUR_SHORT = { UAH: "₴", USD: "$", EUR: "€", USDT: "USDT" };
 
-// Місяць звіту: з поля month, а для запису без нього — з дати
+// Місяць запису: з поля month, а для запису без нього — з дати
 function incomeMonth(e) {
   if (e.month) return e.month;
   return e.date ? String(e.date).slice(0, 7) : null;
 }
-// Ключ сортування записів усередині місяця: дата (у ранніх записів її немає)
+// Сортування: дата (у найперших записів її немає), потім коли записано
 function incomeSortKey(e) {
   return (e.date || (incomeMonth(e) || "") + "-00") + "|" + String(num(e.createdAt)).padStart(15, "0");
 }
-
 function srcName(e) { return (e.source || "Без джерела").trim(); }
-// День місяця запису; ранні записи без дня рахуємо 1-м числом
-function entryDay(e) { return e.date ? Number(String(e.date).slice(8, 10)) || 1 : 1; }
 
-function addTo(acc, e) {
-  const uah = num(e.amountUAH), usd = num(e.amountUSD), src = srcName(e);
-  acc.uah += uah;
-  acc.usd += usd;
-  if (!acc.bySource[src]) acc.bySource[src] = { uah: 0, usd: 0 };
-  acc.bySource[src].uah += uah;
-  acc.bySource[src].usd += usd;
+// Підсумок по валютах: [["UAH", 12500], ["USD", 200]]
+function totalsByCurrency(list) {
+  const t = {};
+  for (const e of list) { const c = e.currency || "UAH"; t[c] = (t[c] || 0) + num(e.amount); }
+  const extra = Object.keys(t).filter((c) => !CUR_ORDER.includes(c)).sort();
+  return CUR_ORDER.filter((c) => t[c]).concat(extra).map((c) => [c, Math.round(t[c] * 100) / 100]);
 }
 
-function groupByMonth(onlySource = null) {
-  const g = {};
-  for (const e of incomes) {
-    const mk = incomeMonth(e);
-    if (!mk) continue;
-    if (onlySource && srcName(e) !== onlySource) continue;
-    if (!g[mk]) g[mk] = { uah: 0, usd: 0, entries: [], bySource: {} };
-    g[mk].entries.push(e);
-    addTo(g[mk], e);
-  }
-  return g;
-}
-
-// Місяць з 1-го по day-те число: { uah, usd, bySource }
-function partOfMonth(g, day) {
-  const out = { uah: 0, usd: 0, bySource: {} };
-  if (g) for (const e of g.entries) if (entryDay(e) <= day) addTo(out, e);
-  return out;
-}
-
-// З чим порівнювати місяць k. Минулі — з усім попереднім місяцем. Поточний ще йде,
-// тож — з тими самими днями попереднього (1–12 листопада): проти всього листопада
-// на початку місяця завжди був би «мінус». whole — увесь попередній, part — для порівняння.
-function samePeriodPrev(groups, k) {
-  const prevK = shiftMonth(k, -1);
-  const whole = groups[prevK];
-  if (!whole) return null;
-  const cut = Math.min(new Date().getDate(), daysInMonth(prevK));
-  if (k !== monthKey() || cut >= daysInMonth(prevK)) return { k: prevK, whole, part: whole, label: monthGen(prevK), partial: false };
-  return { k: prevK, whole, part: partOfMonth(whole, cut), label: "1–" + cut + " " + monthGen(prevK), partial: true };
-}
-
-// Джерела за частотою — для підказок і швидких кнопок
+// Джерела за частотою: для швидких кнопок, підказок і списку в налаштуваннях
 function sourcesByFrequency() {
   const f = {};
   for (const e of incomes) {
@@ -764,12 +737,19 @@ function sourcesByFrequency() {
     f[s].n++;
     if (num(e.createdAt) > num(f[s].last.createdAt)) f[s].last = e;
   }
-  return Object.entries(f).sort((a, b) => b[1].n - a[1].n).map(([name, v]) => ({ name, last: v.last }));
+  return Object.entries(f)
+    .sort((a, b) => b[1].n - a[1].n || num(b[1].last.createdAt) - num(a[1].last.createdAt))
+    .map(([name, v]) => ({ name, n: v.n, last: v.last }));
 }
+function sourceNames() { return sourcesByFrequency().map((s) => s.name); }
 
-// ---------- Перегляд: період і джерело ----------
-function loadPref(key, def) { try { return localStorage.getItem(key) || def; } catch (e) { return def; } }
-function savePref(key, v) { try { localStorage.setItem(key, v); } catch (e) {} }
+// «стипендія», «Стипендія  » — під уже наявною назвою, інакше одне джерело
+// розпадеться на кілька. except — джерело, яке зараз перейменовуємо.
+function canonicalSource(raw, except = null) {
+  const clean = String(raw || "").replace(/\s+/g, " ").trim();
+  const low = clean.toLocaleLowerCase("uk-UA");
+  return sourceNames().find((n) => n !== except && n.toLocaleLowerCase("uk-UA") === low) || clean;
+}
 
 function incomeYears() {
   const ys = new Set();
@@ -777,264 +757,116 @@ function incomeYears() {
   return [...ys].sort().reverse();
 }
 
-// Джерела за сумою за весь час: на цьому ж порядку тримаються кольори графіка,
-// тож колір джерела не змінюється від періоду чи фільтра
-function sourcesByTotal() {
-  const t = {};
-  for (const e of incomes) { const s = srcName(e); t[s] = (t[s] || 0) + num(e.amountUAH); }
-  return Object.keys(t).sort((a, b) => t[b] - t[a]);
+// Чи потрапляє місяць у вибраний період
+function inPeriod(k) {
+  if (!k) return false;
+  if (incPeriod === "all") return true;
+  if (incPeriod === "12m") return k >= shiftMonth(monthKey(), -11);
+  return k.startsWith(incPeriod + "-");
+}
+function periodLabel() {
+  if (incPeriod === "all") return "Отримано за весь час";
+  if (incPeriod === "12m") return "Отримано за останні 12 місяців";
+  return "Отримано у " + incPeriod + " році";
 }
 
-function renderFilters() {
-  const years = incomeYears();
-  const srcs = sourcesByTotal();
+function renderIncome() {
+  // Збереженого року чи джерела вже немає (усе видалено) — показуємо загальне
   if (incomesLoaded) {
-    // Року чи джерела вже немає (усе видалено) — показуємо загальне
-    if (incPeriod !== "12m" && incPeriod !== "all" && !years.includes(incPeriod)) incPeriod = "12m";
-    if (incSource && !srcs.includes(incSource)) incSource = "";
-  } else {
-    if (incPeriod !== "12m" && incPeriod !== "all") years.push(incPeriod);
-    if (incSource) srcs.push(incSource);
+    if (incPeriod !== "12m" && incPeriod !== "all" && !incomeYears().includes(incPeriod)) incPeriod = "12m";
+    if (incSource && !sourceNames().includes(incSource)) incSource = "";
   }
-  $("incPeriod").innerHTML =
-    '<option value="12m">Останні 12 міс.</option><option value="all">Увесь час</option>' +
-    years.map((y) => '<option value="' + y + '">' + y + " рік</option>").join("");
-  $("incPeriod").value = incPeriod;
-  $("incSourceFilter").innerHTML = '<option value="">Усі джерела</option>' +
-    srcs.map((n) => '<option value="' + esc(n) + '">' + esc(n) + "</option>").join("");
-  $("incSourceFilter").value = incSource;
-  $("incRenameSrc").hidden = !incSource || !incomesLoaded;
-  $("incRenameSrc").textContent = "✎ Перейменувати чи об'єднати «" + incSource + "»";
-}
-$("incPeriod").addEventListener("change", () => { incPeriod = $("incPeriod").value; savePref("fundIncPeriod", incPeriod); renderIncome(true); });
-$("incSourceFilter").addEventListener("change", () => { incSource = $("incSourceFilter").value; savePref("fundIncSource", incSource); renderIncome(true); });
-
-// ---------- Джерела: одна назва — одне джерело ----------
-// «стипендія», «Стипендія  » — під уже наявною назвою, інакше статистика
-// по джерелу розпадеться на кілька. except — джерело, яке зараз перейменовуємо.
-function canonicalSource(raw, except = null) {
-  const clean = String(raw || "").replace(/\s+/g, " ").trim();
-  const low = clean.toLocaleLowerCase("uk-UA");
-  return sourcesByTotal().find((n) => n !== except && n.toLocaleLowerCase("uk-UA") === low) || clean;
-}
-
-// Перейменувати джерело в усіх його записах; назва іншого джерела — об'єднати з ним
-$("incRenameSrc").addEventListener("click", async () => {
-  const from = incSource;
-  if (!from) return;
-  const raw = prompt("Нова назва для «" + from + "».\nЯкщо вписати назву іншого джерела — записи об'єднаються.", from);
-  if (raw === null) return;
-  const to = canonicalSource(raw, from);
-  if (!to) { toast("Назва не може бути порожньою", true); return; }
-  if (to === from) return;
-  const list = incomes.filter((e) => srcName(e) === from);
-  const merge = sourcesByTotal().includes(to);
-  if (!confirm((merge ? "Об'єднати «" + from + "» з «" + to + "»?" : "Перейменувати «" + from + "» на «" + to + "»?") +
-    "\nЗаписів: " + list.length + ".")) return;
-  const btn = $("incRenameSrc");
-  btn.disabled = true;
-  try {
-    let slow = false;
-    // Пачками до 400 (ліміт Firestore — 500 змін за раз)
-    for (let i = 0; i < list.length; i += 400) {
-      const batch = writeBatch(db);
-      const now = Date.now();
-      list.slice(i, i + 400).forEach((e) => batch.update(doc(db, "income_logs", e.id), { source: to, updatedAt: now }));
-      if ((await commit(batch.commit())) === "slow") slow = true;
-    }
-    // Свіжий знімок бази може прийти трохи пізніше — нова назва потрібна вже зараз,
-    // інакше фільтр не знайде джерело й скинеться на «Усі джерела»
-    list.forEach((e) => { e.source = to; });
-    incSource = to;
-    savePref("fundIncSource", to);
-    if ($("incSource").value.trim() === from) $("incSource").value = to;
-    renderIncome(true);
-    toast((merge ? "Об'єднано" : "Перейменовано") + ": " + list.length + " зап." + (slow ? OFFLINE_NOTE : ""));
-  } catch (e) {
-    toastErr(e);
-  } finally {
-    btn.disabled = false;
-  }
-});
-
-// Місяці, які охоплює період (від старих до нових)
-function periodMonths(groups) {
-  const cur = monthKey();
-  const keys = Object.keys(groups).sort();
-  const last = keys.length && keys[keys.length - 1] > cur ? keys[keys.length - 1] : cur;
-  const out = [];
-  if (incPeriod === "12m") {
-    for (let i = 11; i >= 0; i--) out.push(shiftMonth(last, -i));
-    while (out.length > 1 && !groups[out[0]]) out.shift();
-  } else if (incPeriod === "all") {
-    let k = keys.length ? keys[0] : cur;
-    while (k <= last) { out.push(k); k = shiftMonth(k, 1); }
-  } else {
-    for (let m = 1; m <= 12; m++) {
-      const k = incPeriod + "-" + pad2(m);
-      if (k > last) break;
-      out.push(k);
-    }
-  }
-  return out;
-}
-
-function sumOf(groups, keys) {
-  const with_ = keys.filter((k) => groups[k]);
-  return {
-    uah: with_.reduce((t, k) => t + groups[k].uah, 0),
-    usd: with_.reduce((t, k) => t + groups[k].usd, 0),
-    months: with_.length,
-    entries: with_.reduce((t, k) => t + groups[k].entries.length, 0),
-  };
-}
-
-function bestOf(groups, keys) {
-  let best = null;
-  for (const k of keys) if (groups[k] && (!best || groups[k].uah > best.uah)) best = { k, uah: groups[k].uah, usd: groups[k].usd };
-  return best;
-}
-
-// Середнє за місяць: місяці із записами, поточний (ще не закінчений) — лише якщо інших немає
-function avgOf(groups, keys) {
-  const cur = monthKey();
-  let ks = keys.filter((k) => groups[k] && k < cur);
-  if (!ks.length) ks = keys.filter((k) => groups[k]);
-  if (!ks.length) return null;
-  const s = sumOf(groups, ks);
-  return { uah: s.uah / ks.length, usd: s.usd / ks.length, count: ks.length, partial: ks.includes(cur) };
-}
-
-// animate — коли перемикаєш період/джерело сам; від оновлень даних графік не анімується
-function renderIncome(animate = false) {
-  renderFilters();
   renderChips();
-  const all = groupByMonth();                    // усі джерела
-  const groups = groupByMonth(incSource || null); // з урахуванням фільтра
-  const months = periodMonths(all);               // межі періоду — за всіма джерелами
-  renderTiles(groups, all, months);
-  renderMonths(groups, months);
-  renderIncomeChart(animate);
+  renderPeriods();
+  renderSourceBtn();
+  renderJournal();
+  updateNav();
 }
 
-function deltaHTML(cur, prev, unit) {
-  const d = cur - prev;
-  if (Math.round(d) === 0) return '<span class="fund-delta">= без змін</span>';
-  const pct = prev > 0 ? " (" + (d > 0 ? "+" : "−") + Math.round(Math.abs(d) / prev * 100) + "%)" : "";
-  return '<span class="fund-delta ' + (d > 0 ? "up" : "down") + '">' + (d > 0 ? "▲ " : "▼ ") +
-    fmtSigned(d, fmtInt) + (unit ? " " + unit : "") + pct + "</span>";
+function renderPeriods() {
+  const years = incomeYears();
+  if (!incomesLoaded && incPeriod !== "12m" && incPeriod !== "all" && !years.includes(incPeriod)) years.push(incPeriod);
+  const items = [["12m", "12 міс"]].concat(years.map((y) => [y, y]), [["all", "Увесь час"]]);
+  $("incPeriods").innerHTML = items.map(([v, l]) =>
+    '<button type="button" class="pill' + (v === incPeriod ? " active" : "") + '" data-period="' + v + '" aria-pressed="' + (v === incPeriod) + '">' + l + "</button>"
+  ).join("");
+  $("incPeriods").querySelectorAll("[data-period]").forEach((b) => b.addEventListener("click", () => {
+    incPeriod = b.dataset.period;
+    savePref("fundIncPeriod", incPeriod);
+    renderIncome();
+  }));
 }
 
-function avgOver(groups, cur, n) {
-  // Повні місяці перед поточним, у яких є записи
-  const keys = [];
-  for (let i = 1; i <= n; i++) { const k = shiftMonth(cur, -i); if (groups[k]) keys.push(k); }
-  if (!keys.length) return null;
-  return {
-    uah: keys.reduce((t, k) => t + groups[k].uah, 0) / keys.length,
-    usd: keys.reduce((t, k) => t + groups[k].usd, 0) / keys.length,
-    count: keys.length,
-  };
+function renderSourceBtn() {
+  const b = $("incSourceBtn");
+  b.innerHTML = '<span class="opt-name">' + esc(incSource || "Усі джерела") + "</span>" + ICON.chevron;
+  b.classList.toggle("active", !!incSource);
+  b.setAttribute("aria-label", "Джерело: " + (incSource || "усі") + ". Змінити");
 }
 
-// subs — рядок або кілька рядків під числом
-function tileHTML(label, value, subs, cls) {
-  const lines = (Array.isArray(subs) ? subs : [subs]).filter((s) => s !== "" && s !== null && s !== undefined);
-  return '<div class="fund-tile' + (cls ? " " + cls : "") + '"><div class="fund-tile-label">' + label +
-    '</div><div class="fund-tile-value">' + value + "</div>" +
-    lines.map((s) => '<div class="fund-tile-sub">' + s + "</div>").join("") + "</div>";
+function amountsHTML(totals) {
+  return totals.map(([c, v]) => "<span>" + fmtAmount(v, c) + "</span>").join("");
 }
 
-function renderTiles(groups, all, months) {
-  const cur = monthKey();
-  const tiles = [];
-  const avgSub = (a, n) => a ? "≈ " + fmtUSD(a.usd) + (n && a.count < n ? " · з " + a.count + " міс." : a.partial ? " · поточний місяць" : !n ? " · з " + a.count + " міс." : "") : "ще немає повних місяців";
-  const total = sumOf(groups, months);
+function renderJournal() {
+  const list = incomes.filter((e) => inPeriod(incomeMonth(e)) && (!incSource || srcName(e) === incSource));
 
-  if (incPeriod === "12m") {
-    const prevK = shiftMonth(cur, -1);
-    const c = groups[cur];
-    const ps = samePeriodPrev(groups, cur);
-    const subs = [c ? "≈ " + fmtUSD(c.usd) : "ще немає записів"];
-    if (c && ps) subs.push(deltaHTML(c.uah, ps.part.uah, "₴") + " проти " + ps.label);
-    else if (c) subs.push(monthName(prevK) + " — без записів");
-    if (ps && (ps.partial || !c)) subs.push("За весь " + monthLower(ps.k) + ": " + fmtInt(ps.whole.uah) + " ₴");
-    tiles.push(tileHTML(MONTHS[Number(cur.slice(5)) - 1] + " · цей місяць", fmtInt(c ? c.uah : 0) + " ₴", subs, "fund-tile-main"));
-    const a3 = avgOver(groups, cur, 3), a12 = avgOver(groups, cur, 12);
-    tiles.push(tileHTML("Середнє, 3 міс.", a3 ? fmtInt(a3.uah) + " ₴" : "—", a3 ? avgSub(a3, 3) : "без поточного місяця"));
-    tiles.push(tileHTML("Середнє, 12 міс.", a12 ? fmtInt(a12.uah) + " ₴" : "—", a12 ? avgSub(a12, 12) : "без поточного місяця"));
-    const best = bestOf(groups, months);
-    tiles.push(tileHTML("Найкращий місяць", best ? fmtInt(best.uah) + " ₴" : "—", best ? monthName(best.k) : "ще немає"));
-    const year = cur.slice(0, 4);
-    const yKeys = Object.keys(groups).filter((k) => k.startsWith(year));
-    const y = sumOf(groups, yKeys);
-    tiles.push(tileHTML("За " + year + " рік", fmtInt(y.uah) + " ₴", y.months ? "≈ " + fmtUSD(y.usd) + " · " + y.months + " міс." : "ще немає"));
-  } else {
-    // Рік або весь час
-    const isYear = incPeriod !== "all";
-    let sub2 = "";
-    if (isYear) {
-      const prevY = String(Number(incPeriod) - 1);
-      const isCurYear = incPeriod === cur.slice(0, 4);
-      // Поточний рік — проти того ж періоду минулого: ті самі місяці,
-      // а поточний місяць — по сьогоднішнє число
-      let pvUAH = 0, pvMonths = 0;
-      months.forEach((k) => {
-        const pk = prevY + k.slice(4);
-        if (!groups[pk]) return;
-        pvUAH += isCurYear && k === cur ? partOfMonth(groups[pk], Math.min(new Date().getDate(), daysInMonth(pk))).uah : groups[pk].uah;
-        pvMonths++;
-      });
-      if (pvMonths) sub2 = deltaHTML(total.uah, pvUAH, "₴") + " проти " + (isCurYear ? "того ж періоду " + prevY : prevY);
-      else sub2 = prevY + " — без записів";
-    } else {
-      const first = months.find((k) => groups[k]);
-      sub2 = first ? "з " + monthGen(first) + " " + first.slice(0, 4) + " · " + total.months + " міс. із записами" : "";
-    }
-    tiles.push(tileHTML(isYear ? "За " + incPeriod + " рік" : "За весь час", fmtInt(total.uah) + " ₴",
-      [total.months ? "≈ " + fmtUSD(total.usd) : "записів немає", sub2], "fund-tile-main"));
-    const avg = avgOf(groups, months);
-    tiles.push(tileHTML("Середнє за місяць", avg ? fmtInt(avg.uah) + " ₴" : "—", avg ? avgSub(avg, 0) : "ще немає"));
-    const best = bestOf(groups, months);
-    tiles.push(tileHTML("Найкращий місяць", best ? fmtInt(best.uah) + " ₴" : "—", best ? monthName(best.k) : "ще немає"));
-    if (isYear) {
-      tiles.push(tileHTML("Записів", String(total.entries), total.months ? "за " + total.months + " міс." : "—"));
-    } else {
-      // Найкращий рік
-      const byYear = {};
-      Object.keys(groups).forEach((k) => { const y = k.slice(0, 4); byYear[y] = (byYear[y] || 0) + groups[k].uah; });
-      const by = Object.entries(byYear).sort((a, b) => b[1] - a[1])[0];
-      tiles.push(tileHTML("Найкращий рік", by ? fmtInt(by[1]) + " ₴" : "—", by ? by[0] + " рік" : "ще немає"));
-    }
+  // Підсумок за період: головна валюта великим, решта — під нею
+  const totals = totalsByCurrency(list);
+  $("incSumLabel").textContent = periodLabel();
+  $("incSumValue").textContent = totals.length ? fmtAmount(totals[0][1], totals[0][0]) : "0 ₴";
+  $("incSumExtra").innerHTML = amountsHTML(totals.slice(1));
+  $("incSumMeta").textContent = list.length + " " + plural(list.length, "запис", "записи", "записів");
+
+  // Місяці від нових до старих, у місяці — записи від нових до старих
+  const byMonth = {};
+  for (const e of list) (byMonth[incomeMonth(e)] = byMonth[incomeMonth(e)] || []).push(e);
+  const keys = Object.keys(byMonth).sort().reverse();
+  $("incList").innerHTML = keys.map((k) => {
+    const rows = byMonth[k].slice().sort((a, b) => (incomeSortKey(a) < incomeSortKey(b) ? 1 : -1));
+    return '<div class="month" data-month="' + k + '">' +
+      '<div class="month-head"><span class="month-name">' + monthName(k) + '</span><span class="month-total">' + amountsHTML(totalsByCurrency(rows)) + "</span></div>" +
+      '<div class="month-rows">' + rows.map(rowHTML).join("") + "</div>" +
+    "</div>";
+  }).join("");
+  $("incList").querySelectorAll("[data-rec]").forEach((b) => b.addEventListener("click", () => openRecord(b.dataset.rec, b)));
+
+  // Порожньо: або ще нічого немає, або фільтр нічого не знайшов
+  const empty = $("incEmpty");
+  empty.hidden = keys.length > 0;
+  if (!incomes.length) {
+    empty.innerHTML = "Записів ще немає. Перший додай у формі вище.";
+  } else if (!keys.length) {
+    empty.innerHTML = "За цей період" + (incSource ? " у «" + esc(incSource) + "»" : "") + " записів немає." +
+      (incSource ? '<br><button type="button" class="btn btn-secondary" id="incShowAll">Показати всі джерела</button>' : "");
+    const all = $("incShowAll");
+    if (all) all.addEventListener("click", () => { incSource = ""; savePref("fundIncSource", ""); renderIncome(); });
   }
-
-  // Джерело: частка в усіх доходах за період; без фільтра — головне джерело
-  const allTotal = sumOf(all, months);
-  if (incSource) {
-    const share = allTotal.uah > 0 ? Math.round((total.uah / allTotal.uah) * 100) : 0;
-    tiles.push(tileHTML("Частка в доходах", share + "%", esc(incSource) + " · з " + fmtInt(allTotal.uah) + " ₴ за період"));
-  } else if (incPeriod !== "12m") {
-    const t = {};
-    months.forEach((k) => { const g = all[k]; if (g) for (const [n, v] of Object.entries(g.bySource)) t[n] = (t[n] || 0) + v.uah; });
-    const top = Object.entries(t).sort((a, b) => b[1] - a[1])[0];
-    tiles.push(tileHTML("Головне джерело", top ? Math.round((top[1] / allTotal.uah) * 100) + "%" : "—", top ? esc(top[0]) + " · " + fmtInt(top[1]) + " ₴" : "ще немає"));
-  }
-  // Непарна кількість малих плиток — остання на всю ширину
-  const small = tiles.length - 1;
-  if (small % 2 === 1) tiles[tiles.length - 1] = tiles[tiles.length - 1].replace('class="fund-tile"', 'class="fund-tile fund-tile-wide"');
-  $("incTiles").innerHTML = tiles.join("");
 }
 
+function rowHTML(e) {
+  let day = "<b>—</b><small></small>";
+  if (e.date) {
+    const d = isoToDate(e.date);
+    day = "<b>" + d.getDate() + "</b><small>" + WEEKDAYS[d.getDay()] + "</small>";
+  }
+  return '<button type="button" class="row" data-rec="' + esc(e.id) + '">' +
+    '<span class="row-day">' + day + "</span>" +
+    '<span class="row-main"><span class="row-src">' + esc(e.source) + "</span>" +
+      (e.note ? '<span class="row-note">' + esc(e.note) + "</span>" : "") + "</span>" +
+    '<span class="row-amt">' + fmtAmount(e.amount, e.currency || "UAH") + (e._pending ? PENDING : "") + "</span>" +
+  "</button>";
+}
+
+// «Як минулого разу»: найчастіші джерела з останньою сумою
 function renderChips() {
   const srcs = sourcesByFrequency();
   $("incSourceList").innerHTML = srcs.map((s) => '<option value="' + esc(s.name) + '"></option>').join("");
   const chips = srcs.slice(0, 6);
-  $("incChips").hidden = chips.length === 0;
-  $("incChips").innerHTML = chips.length
-    ? '<div class="fund-chips-label">Як минулого разу:</div>' + chips.map((s, i) =>
-      '<button type="button" class="fund-chip" data-chip="' + i + '">' + esc(s.name) +
-      ' <span>' + fmtAmount(s.last.amount, s.last.currency) + "</span></button>").join("")
-    : "";
+  $("incChipsWrap").hidden = chips.length === 0;
+  $("incChips").innerHTML = chips.map((s, i) =>
+    '<button type="button" class="chip" data-chip="' + i + '">' + esc(s.name) +
+    "<span>" + fmtAmount(s.last.amount, s.last.currency || "UAH") + "</span></button>").join("");
   $("incChips").querySelectorAll("[data-chip]").forEach((b) => b.addEventListener("click", () => {
     const s = chips[Number(b.dataset.chip)];
     $("incSource").value = s.name;
@@ -1044,201 +876,227 @@ function renderChips() {
   }));
 }
 
-function renderMonths(groups, months) {
-  const keys = months.filter((k) => groups[k]).reverse();
-  $("incEmpty").hidden = keys.length > 0;
-  $("incEmpty").textContent = incomes.length
-    ? "За цей період" + (incSource ? " у «" + incSource + "»" : "") + " записів немає."
-    : "Ще немає доходів. Додай перший запис вище.";
-  const multiYear = keys.length && keys[0].slice(0, 4) !== keys[keys.length - 1].slice(0, 4);
-  let lastYear = null;
-  $("incMonths").innerHTML = keys.map((k, idx) => {
-    let head = "";
-    if (multiYear && k.slice(0, 4) !== lastYear) {
-      lastYear = k.slice(0, 4);
-      const ys = sumOf(groups, keys.filter((x) => x.startsWith(lastYear)));
-      head = '<div class="fund-year-head"><span>' + lastYear + "</span><span>" + fmtInt(ys.uah) + " ₴</span></div>";
-    }
-    const g = groups[k];
-    const ps = samePeriodPrev(groups, k); // поточний місяць — проти тих самих днів попереднього
-    const sub = "≈ " + fmtUSD(g.usd) + (ps ? " · " + deltaHTML(g.uah, ps.part.uah, "₴") + " проти " + ps.label : "");
-
-    // Розбивка за джерелами — лише коли показано всі джерела
-    let srcRows = "";
-    if (!incSource) {
-      const names = Object.keys(g.bySource).sort((a, b) => g.bySource[b].uah - g.bySource[a].uah);
-      if (ps) Object.keys(ps.whole.bySource).forEach((n) => { if (!g.bySource[n]) names.push(n); });
-      srcRows = names.map((n) => {
-        const curV = g.bySource[n] ? g.bySource[n].uah : 0;
-        const wasV = ps && ps.whole.bySource[n] ? ps.whole.bySource[n].uah : 0;  // за весь попередній місяць
-        const prevV = ps && ps.part.bySource[n] ? ps.part.bySource[n].uah : 0;   // для порівняння
-        let d = "";
-        if (ps) {
-          if (wasV === 0) d = '<span class="fund-delta new">нове</span>';
-          else if (curV === 0 && k === monthKey()) d = '<span class="fund-delta pending">ще немає</span>';
-          else d = deltaHTML(curV, prevV, "");
-        }
-        return '<div class="fund-src' + (curV === 0 ? " gone" : "") + '"><span class="fund-src-name">' + esc(n) +
-          '</span><span class="fund-src-val">' + fmtInt(curV) + " ₴</span>" + d + "</div>";
-      }).join("");
-    }
-
-    const entries = g.entries.slice().sort((a, b) => (incomeSortKey(a) < incomeSortKey(b) ? 1 : -1)).map((e) =>
-      '<div class="fund-entry">' +
-        '<div class="fund-entry-main"><span class="fund-entry-src">' +
-          (e.date ? '<span class="fund-entry-day">' + esc(fmtDate(e.date).slice(0, 5)) + "</span>" : "") +
-          esc(e.source) + "</span>" +
-          '<span class="fund-entry-amt">' + fmtAmount(e.amount, e.currency) +
-          (e.currency !== "UAH" ? ' <span class="fund-entry-conv">≈ ' + fmtInt(e.amountUAH) + " ₴</span>" : "") + "</span></div>" +
-        (e.note ? '<div class="fund-entry-note">' + esc(e.note) + "</div>" : "") +
-        '<div class="fund-entry-actions">' +
-          (e._pending ? '<span class="fund-pending">⏳ ще не в хмарі</span>' : "") +
-          '<button type="button" class="btn-edit" data-edit-inc="' + esc(e.id) + '">✎ Редаг.</button>' +
-          '<button type="button" class="btn-del" data-del-inc="' + esc(e.id) + '" aria-label="Видалити запис">✖</button>' +
-        "</div>" +
-      "</div>"
-    ).join("");
-
-    // Розгорнуте лишається розгорнутим і після оновлення даних (редагування, синхронізація)
-    const isOpen = monthOpen.has(k) ? monthOpen.get(k) : idx === 0;
-    return head + '<details class="card fund-month" data-month="' + k + '"' + (isOpen ? " open" : "") + ">" +
-      '<summary><span class="fund-month-name">' + monthName(k) + '</span><span class="fund-month-total">' + fmtInt(g.uah) + " ₴</span></summary>" +
-      '<div class="fund-month-sub">' + sub + "</div>" +
-      (srcRows ? '<div class="fund-srcs">' + srcRows + "</div>" : "") +
-      '<div class="fund-entries-title">Записи (' + g.entries.length + ")</div>" +
-      '<div class="fund-entries">' + entries + "</div>" +
-    "</details>";
-  }).join("");
-
-  $("incMonths").querySelectorAll("[data-edit-inc]").forEach((b) => b.addEventListener("click", () => editIncome(b.dataset.editInc)));
-  $("incMonths").querySelectorAll("[data-del-inc]").forEach((b) => b.addEventListener("click", () => deleteIncome(b.dataset.delInc)));
-  // Запам'ятовуємо лише те, що розгорнув чи згорнув сам (клік по заголовку;
-  // стан зміниться після кліку, тому — протилежний поточному)
-  $("incMonths").querySelectorAll("details.fund-month > summary").forEach((s) => s.addEventListener("click", () => {
-    const d = s.parentElement;
-    monthOpen.set(d.dataset.month, !d.open);
-  }));
+// ---------- Перехід «Записати / Журнал» ----------
+document.querySelectorAll("#incNav [data-jump]").forEach((b) => b.addEventListener("click", () => scrollToEl($(b.dataset.jump))));
+function updateNav() {
+  // Поки сторінка схована (до входу), розміри нульові — не рахуємо
+  if ($("fundApp").hidden || $("tabIncome").hidden) return;
+  const inJournal = $("incJournal").getBoundingClientRect().top < window.innerHeight * 0.45;
+  document.querySelectorAll("#incNav [data-jump]").forEach((b) => {
+    const on = (b.dataset.jump === "incJournal") === inJournal;
+    b.classList.toggle("active", on);
+    if (on) b.setAttribute("aria-current", "true"); else b.removeAttribute("aria-current");
+  });
 }
+window.addEventListener("scroll", updateNav, { passive: true });
+window.addEventListener("resize", updateNav);
 
-function renderIncomeChart(animate = false) {
-  const groups = groupByMonth(incSource || null);
-  const months = periodMonths(groupByMonth());
-  const has = months.some((k) => groups[k]);
-  const canDraw = has && !!window.Chart;
-  $("incChartBox").hidden = !canDraw;
-  $("incChartEmpty").hidden = canDraw;
-  $("incChartEmpty").textContent = has ? CHART_MISSING
-    : incomes.length ? "За цей період записів немає." : "Тут будуть стовпчики по місяцях, розбиті за джерелами.";
-  const had = !!incomeChart;
-  if (incomeChart) { incomeChart.destroy(); incomeChart = null; }
-  if (!canDraw || $("tabIncome").hidden) return;
+// ================= НИЖНЯ ПАНЕЛЬ =================
+function openSheet(title, html, opener) {
+  sheetSeq++;
+  if ($("sheet").hidden) sheetOpener = opener || document.activeElement;
+  $("sheetTitle").textContent = title;
+  $("sheetBody").innerHTML = html;
+  $("sheetBody").scrollTop = 0;
+  $("sheet").hidden = false;
+  $("sheetScrim").classList.add("show");
+  document.body.classList.add("no-scroll");
+  requestAnimationFrame(() => $("sheet").classList.add("open"));
+  // Фокус — на саму панель: читач екрана оголосить її, а рамка фокуса не з'являється від дотику
+  $("sheet").focus({ preventScroll: true });
+}
+function closeSheet() {
+  if ($("sheet").hidden) return;
+  const seq = ++sheetSeq;
+  $("sheet").classList.remove("open");
+  $("sheetScrim").classList.remove("show");
+  document.body.classList.remove("no-scroll");
+  setTimeout(() => {
+    if (seq !== sheetSeq) return; // встигли відкрити знову
+    $("sheet").hidden = true;
+    $("sheetBody").innerHTML = "";
+  }, reduceMotion ? 0 : 230);
+  if (sheetOpener && document.contains(sheetOpener)) sheetOpener.focus({ preventScroll: true });
+  sheetOpener = null;
+}
+$("sheetClose").addEventListener("click", closeSheet);
+$("sheetScrim").addEventListener("click", closeSheet);
 
-  // Довгий «весь час» (понад 2 роки) — стовпчики по роках
-  const byYear = incPeriod === "all" && months.length > 24;
-  const buckets = byYear ? [...new Set(months.map((k) => k.slice(0, 4)))] : months;
-  const inBucket = (b) => (byYear ? months.filter((k) => k.startsWith(b)) : [b]);
-  const field = chartCur === "USD" ? "usd" : "uah";
-  const valueOf = (b, src) => inBucket(b).reduce((t, k) => t + (groups[k] && groups[k].bySource[src] ? groups[k].bySource[src][field] : 0), 0);
+// ---------- Налаштування журналу ----------
+$("incSettingsBtn").addEventListener("click", (e) => openSettings(e.currentTarget));
+$("incSourceBtn").addEventListener("click", (e) => openSettings(e.currentTarget));
 
-  // Кольори — за порядком джерел за весь час (стабільні); понад 7 джерел — «Інше»
-  const order = sourcesByTotal();
-  const present = order.filter((s) => buckets.some((b) => valueOf(b, s) > 0));
-  const colored = present.filter((s) => order.indexOf(s) < 7);
-  const rest = present.filter((s) => order.indexOf(s) >= 7);
+function openSettings(opener) {
+  const srcs = sourcesByFrequency();
+  const opt = (value, label, count, editable) =>
+    '<div class="opt-row">' +
+      '<button type="button" class="opt' + (value === incSource ? " active" : "") + '" data-src="' + esc(value) + '" role="radio" aria-checked="' + (value === incSource) + '">' +
+        '<span class="opt-name">' + esc(label) + '</span><span class="opt-count">' + count + '</span><span class="opt-check">' + ICON.check + "</span>" +
+      "</button>" +
+      (editable ? '<button type="button" class="icon-btn icon-btn-sm opt-edit" data-rename="' + esc(value) + '" aria-label="Перейменувати чи об\'єднати «' + esc(label) + '»">' + ICON.pencil + "</button>" : "") +
+    "</div>";
+  const html =
+    '<div class="sheet-section">' +
+      '<div class="sheet-label">Джерело</div>' +
+      '<div class="opts" role="radiogroup" aria-label="Джерело">' +
+        opt("", "Усі джерела", incomes.length, false) +
+        srcs.map((s) => opt(s.name, s.name, s.n, true)).join("") +
+      "</div>" +
+      (srcs.length ? '<p class="hint" style="margin-top:8px">Олівець — перейменувати джерело або об\'єднати з іншим.</p>' : "") +
+    "</div>" +
+    '<div class="sheet-section">' +
+      '<div class="sheet-label">Валюта нового запису</div>' +
+      '<div class="seg" role="radiogroup" aria-label="Валюта нового запису">' +
+        CUR_ORDER.map((c) => '<button type="button" data-cur="' + c + '" role="radio" aria-checked="' + (c === incCurrency) + '"' + (c === incCurrency ? ' class="active"' : "") + ">" + CUR_SHORT[c] + "</button>").join("") +
+      "</div>" +
+    "</div>" +
+    '<div class="sheet-section">' +
+      '<button type="button" class="btn btn-secondary btn-block" id="incExport">' + ICON.download + "Вивантажити всі записи в CSV</button>" +
+      '<p class="hint" style="margin-top:8px">Файл відкривається в Excel чи Google Таблицях.</p>' +
+    "</div>";
+  openSheet("Налаштування журналу", html, opener);
 
-  const theme = document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
-  const surface = cssVar("--bg-color", theme === "light" ? "#f1f5f9" : "#0f172a");
-  const datasets = colored.map((s) => ({
-    label: s,
-    data: buckets.map((b) => Math.round(valueOf(b, s) * 100) / 100),
-    backgroundColor: SERIES[theme][order.indexOf(s)],
+  const body = $("sheetBody");
+  body.querySelectorAll("[data-src]").forEach((b) => b.addEventListener("click", () => {
+    incSource = b.dataset.src;
+    savePref("fundIncSource", incSource);
+    renderIncome();
+    closeSheet();
   }));
-  if (rest.length) {
-    datasets.push({
-      label: "Інше",
-      data: buckets.map((b) => Math.round(rest.reduce((t, s) => t + valueOf(b, s), 0) * 100) / 100),
-      backgroundColor: OTHER_COLOR[theme],
+  body.querySelectorAll("[data-rename]").forEach((b) => b.addEventListener("click", () => openRename(b.dataset.rename)));
+  body.querySelectorAll("[data-cur]").forEach((b) => b.addEventListener("click", () => {
+    incCurrency = b.dataset.cur;
+    savePref("fundIncCurrency", incCurrency);
+    if (!editingIncomeId) $("incCurrency").value = incCurrency;
+    body.querySelectorAll("[data-cur]").forEach((x) => {
+      const on = x === b;
+      x.classList.toggle("active", on);
+      x.setAttribute("aria-checked", on ? "true" : "false");
     });
-  }
-  // Тонкий проміжок кольору фону між сегментами, заокруглена лише верхівка стовпчика
-  datasets.forEach((ds) => {
-    ds.borderColor = surface;
-    ds.borderWidth = { top: 2, right: 0, bottom: 0, left: 0 };
-    ds.borderSkipped = false;
-    ds.maxBarThickness = 36;
-    ds.borderRadius = (ctx) => {
-      const di = ctx.datasetIndex, i = ctx.dataIndex, sets = ctx.chart.data.datasets;
-      for (let k = sets.length - 1; k > di; k--) if ((sets[k].data[i] || 0) > 0 && ctx.chart.isDatasetVisible(k)) return 0;
-      return { topLeft: 4, topRight: 4, bottomLeft: 0, bottomRight: 0 };
-    };
-  });
+  }));
+  $("incExport").addEventListener("click", exportCSV);
+}
 
-  const unit = chartCur === "USD" ? "$" : "₴";
-  const fmtV = (v) => (chartCur === "USD" ? "$" + fmtInt(v) : fmtInt(v) + " ₴");
-  const text = cssVar("--text-muted", "#94a3b8");
-  const grid = cssVar("--border", "rgba(255,255,255,0.1)");
-  const multiYear = !byYear && months[0].slice(0, 4) !== months[months.length - 1].slice(0, 4);
-
-  incomeChart = new Chart($("incChart"), {
-    type: "bar",
-    data: { labels: buckets.map((b) => (byYear ? b : monthShort(b, multiYear))), datasets },
-    options: {
-      responsive: true,
-      maintainAspectRatio: false,
-      animation: had && !animate ? false : undefined,
-      interaction: { mode: "index", intersect: false },
-      plugins: {
-        legend: {
-          display: datasets.length > 1,
-          position: "bottom",
-          labels: { color: text, boxWidth: 10, boxHeight: 10, font: { family: "Nunito", weight: "bold" } },
-        },
-        tooltip: {
-          filter: (item) => item.parsed.y > 0,
-          callbacks: {
-            title: (items) => (byYear ? buckets[items[0].dataIndex] + " рік" : monthName(buckets[items[0].dataIndex])),
-            label: (c) => c.dataset.label + ": " + fmtV(c.parsed.y),
-            footer: (items) => (items.length > 1 ? "Разом: " + fmtV(items.reduce((t, it) => t + it.parsed.y, 0)) : ""),
-          },
-        },
-      },
-      scales: {
-        x: { stacked: true, ticks: { color: text, font: { family: "Nunito" }, maxRotation: 0, autoSkip: true }, grid: { display: false } },
-        y: {
-          stacked: true,
-          beginAtZero: true,
-          ticks: { color: text, font: { family: "Nunito" }, callback: (v) => (unit === "$" ? "$" + fmtInt(v) : fmtInt(v)) },
-          grid: { color: grid },
-        },
-      },
-    },
+// Перейменувати джерело в усіх його записах; назва іншого джерела — об'єднати з ним
+function openRename(from) {
+  const n = incomes.filter((e) => srcName(e) === from).length;
+  const html =
+    '<p class="hint">Записів: ' + n + ". Нова назва застосується до всіх.</p>" +
+    '<label class="field"><span class="field-label">Нова назва</span>' +
+      '<input type="text" id="renameInput" autocomplete="off" enterkeyhint="done" value="' + esc(from) + '" /></label>' +
+    '<p class="hint" style="margin-top:8px">Якщо вписати назву іншого джерела, записи об\'єднаються.</p>' +
+    '<div class="sheet-actions">' +
+      '<button type="button" class="btn btn-secondary" id="renameBack">Назад</button>' +
+      '<button type="button" class="btn btn-primary" id="renameSave">Зберегти</button>' +
+    "</div>";
+  openSheet("Джерело «" + from + "»", html);
+  const input = $("renameInput");
+  input.focus();
+  input.select();
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); $("renameSave").click(); } });
+  $("renameBack").addEventListener("click", () => openSettings());
+  $("renameSave").addEventListener("click", async () => {
+    const to = canonicalSource(input.value, from);
+    if (!to) { toast("Назва не може бути порожньою", true); return; }
+    if (to === from) { openSettings(); return; }
+    const list = incomes.filter((e) => srcName(e) === from);
+    const merge = sourceNames().includes(to);
+    if (!confirm((merge ? "Об'єднати «" + from + "» з «" + to + "»?" : "Перейменувати «" + from + "» на «" + to + "»?") +
+      "\nЗаписів: " + list.length + ".")) return;
+    const btn = $("renameSave");
+    btn.disabled = true;
+    try {
+      let slow = false;
+      // Пачками до 400 (ліміт Firestore — 500 змін за раз)
+      for (let i = 0; i < list.length; i += 400) {
+        const batch = writeBatch(db);
+        const now = Date.now();
+        list.slice(i, i + 400).forEach((e) => batch.update(doc(db, "income_logs", e.id), { source: to, updatedAt: now }));
+        if ((await commit(batch.commit())) === "slow") slow = true;
+      }
+      // Свіжий знімок бази може прийти трохи пізніше — нова назва потрібна вже зараз
+      list.forEach((e) => { e.source = to; });
+      if (incSource === from) { incSource = to; savePref("fundIncSource", to); }
+      if ($("incSource").value.trim() === from) $("incSource").value = to;
+      renderIncome();
+      closeSheet();
+      toast((merge ? "Об'єднано" : "Перейменовано") + ": " + list.length + " " + plural(list.length, "запис", "записи", "записів") + (slow ? OFFLINE_NOTE : ""));
+    } catch (e) {
+      toastErr(e);
+      btn.disabled = false;
+    }
   });
 }
 
-document.querySelectorAll(".fund-seg button").forEach((b) => b.addEventListener("click", () => {
-  chartCur = b.dataset.cur;
-  document.querySelectorAll(".fund-seg button").forEach((x) => {
-    const on = x === b;
-    x.classList.toggle("active", on);
-    x.setAttribute("aria-pressed", on ? "true" : "false");
-  });
-  renderIncomeChart(true);
-}));
+// ---------- Запис: деталі, редагування, видалення ----------
+function openRecord(id, opener) {
+  const e = incomes.find((x) => x.id === id);
+  if (!e) return;
+  let when = "—";
+  if (e.date) {
+    const d = isoToDate(e.date);
+    when = d.getDate() + " " + MONTHS_GEN[d.getMonth()] + " " + d.getFullYear() + ", " + WEEKDAYS_FULL[d.getDay()];
+  } else if (incomeMonth(e)) {
+    when = monthName(incomeMonth(e)) + ", без дня";
+  }
+  const html =
+    '<div class="rec-amt">' + fmtAmount(e.amount, e.currency || "UAH") + "</div>" +
+    '<div class="rec-src">' + esc(e.source) + "</div>" +
+    '<dl class="rec-meta">' +
+      "<div><dt>Дата</dt><dd>" + when + "</dd></div>" +
+      (e.note ? "<div><dt>Нотатка</dt><dd>" + esc(e.note) + "</dd></div>" : "") +
+      (e._pending ? '<div><dt>Хмара</dt><dd class="text-warn">Ще не відправлено — піде, коли буде зв\'язок</dd></div>' : "") +
+    "</dl>" +
+    '<div class="sheet-actions">' +
+      '<button type="button" class="btn btn-danger" id="recDelete">' + ICON.trash + "Видалити</button>" +
+      '<button type="button" class="btn btn-secondary" id="recEdit">' + ICON.pencil + "Редагувати</button>" +
+    "</div>";
+  openSheet("Запис", html, opener);
+  $("recEdit").addEventListener("click", () => { closeSheet(); editIncome(id); });
+  $("recDelete").addEventListener("click", () => deleteIncome(id));
+}
 
-// ---------- Експорт ----------
-// Усі доходи одним CSV (Excel/Таблиці відкривають; ; — роздільник для української локалі)
+function editIncome(id) {
+  const e = incomes.find((x) => x.id === id);
+  if (!e) return;
+  editingIncomeId = id;
+  // У найперших записів дня немає — підставляємо 1-ше число їхнього місяця
+  $("incDate").value = e.date || (incomeMonth(e) + "-01");
+  updateIncDateHint();
+  $("incSource").value = e.source || "";
+  $("incAmount").value = e.amount;
+  $("incCurrency").value = e.currency || "UAH";
+  $("incNote").value = e.note || "";
+  $("incFormTitle").textContent = "Редагування запису";
+  $("incSave").textContent = "Зберегти зміни";
+  $("incCancel").hidden = false;
+  scrollToEl($("incFormCard"));
+}
+
+async function deleteIncome(id) {
+  const e = incomes.find((x) => x.id === id);
+  if (!e || !confirm("Видалити «" + e.source + "», " + fmtAmount(e.amount, e.currency || "UAH") +
+    (e.date ? " за " + fmtDate(e.date) : "") + "?")) return;
+  try {
+    const res = await commit(deleteDoc(doc(db, "income_logs", id)));
+    if (editingIncomeId === id) resetIncomeForm();
+    closeSheet();
+    toast("Видалено" + (res === "slow" ? OFFLINE_NOTE : ""));
+  } catch (err) { toastErr(err); }
+}
+
+// ---------- Вивантаження ----------
+// Усі записи одним CSV (Excel/Таблиці відкривають; ; — роздільник для української локалі)
 function csvCell(v) {
   const t = String(v === undefined || v === null ? "" : v);
   return /[";\n\r]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
 }
-$("incExport").addEventListener("click", () => {
-  if (!incomes.length) { toast("Ще немає що завантажувати", true); return; }
+function exportCSV() {
+  if (!incomes.length) { toast("Ще немає що вивантажувати", true); return; }
   const rows = incomes.slice().sort((a, b) => (incomeSortKey(a) < incomeSortKey(b) ? -1 : 1));
-  const head = ["Дата", "Місяць", "Джерело", "Сума", "Валюта", "Сума ₴", "Сума $", "Курс USD", "Нотатка"];
+  const head = ["Дата", "Місяць", "Джерело", "Сума", "Валюта", "Нотатка"];
   const lines = [head.join(";")].concat(rows.map((e) => [
-    e.date || "", incomeMonth(e) || "", e.source || "", String(num(e.amount)).replace(".", ","), e.currency || "UAH",
-    String(num(e.amountUAH)).replace(".", ","), String(num(e.amountUSD)).replace(".", ","),
-    e.rateUSD ? String(e.rateUSD).replace(".", ",") : "", e.note || "",
+    e.date || "", incomeMonth(e) || "", e.source || "", String(num(e.amount)).replace(".", ","), e.currency || "UAH", e.note || "",
   ].map(csvCell).join(";")));
   const blob = new Blob(["﻿" + lines.join("\r\n")], { type: "text/csv;charset=utf-8" });
   const a = document.createElement("a");
@@ -1247,17 +1105,19 @@ $("incExport").addEventListener("click", () => {
   document.body.appendChild(a);
   a.click();
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-  toast("Завантажено: " + rows.length + " записів");
-});
+  toast("Вивантажено: " + rows.length + " " + plural(rows.length, "запис", "записи", "записів"));
+}
 
-// ---------- Форма доходу ----------
-// День вписується будь-який, а у звіт запис іде за місяцем цієї дати
+// ---------- Форма ----------
+// День вписується будь-який; запис іде в журнал за місяцем цієї дати
 function updateIncDateHint() {
   const v = $("incDate").value;
-  $("incDateHint").textContent = /^\d{4}-\d{2}-\d{2}$/.test(v) ? "Піде у звіт: " + monthName(v.slice(0, 7)) : "";
+  const ok = /^\d{4}-\d{2}-\d{2}$/.test(v);
+  $("incDateHint").textContent = ok && v.slice(0, 7) !== monthKey() ? "Піде в журнал за " + monthName(v.slice(0, 7)).toLowerCase() : "";
 }
 $("incDate").addEventListener("input", updateIncDateHint);
 $("incDate").value = todayISO();
+$("incCurrency").value = CUR_ORDER.includes(incCurrency) ? incCurrency : "UAH";
 updateIncDateHint();
 
 function resetIncomeForm() {
@@ -1265,11 +1125,16 @@ function resetIncomeForm() {
   $("incSource").value = "";
   $("incAmount").value = "";
   $("incNote").value = "";
-  $("incFormTitle").textContent = "Додати дохід";
+  $("incFormTitle").textContent = "Новий запис";
   $("incSave").textContent = "Записати";
   $("incCancel").hidden = true;
 }
-$("incCancel").addEventListener("click", () => { resetIncomeForm(); $("incDate").value = todayISO(); updateIncDateHint(); });
+$("incCancel").addEventListener("click", () => {
+  resetIncomeForm();
+  $("incDate").value = todayISO();
+  $("incCurrency").value = incCurrency;
+  updateIncDateHint();
+});
 
 // Клавіша «Далі/Готово» на клавіатурі телефона: джерело → сума → нотатка → записати
 const enterTo = (id, next) => $(id).addEventListener("keydown", (e) => {
@@ -1289,7 +1154,6 @@ $("incSave").addEventListener("click", async () => {
   const note = $("incNote").value.trim();
 
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast("Вкажи дату", true); return; }
-  const month = date.slice(0, 7);
   if (!source) { toast("Вкажи джерело", true); $("incSource").focus(); return; }
   if (!Number.isFinite(amount) || amount <= 0) { toast("Вкажи суму", true); $("incAmount").focus(); return; }
   if (date > todayISO() && !confirm(fmtDate(date) + " ще не настало. Все одно записати?")) return;
@@ -1299,68 +1163,31 @@ $("incSave").addEventListener("click", async () => {
   if (dup && !confirm("За " + fmtDate(date) + " уже є " + fmtAmount(amount, currency) + " — «" + dup.source + "». " +
     (editingIncomeId ? "Зберегти зміни все одно?" : "Записати ще один такий самий?"))) return;
 
+  const data = { date, month: date.slice(0, 7), source, amount, currency, note, updatedAt: Date.now() };
   const btn = $("incSave");
   btn.disabled = true;
-  btn.textContent = "Збереження...";
+  btn.textContent = "Збереження…";
   try {
-    const r = await ratesForDate(date, currency);
-    let amountUAH, amountUSD;
-    if (currency === "UAH") { amountUAH = amount; amountUSD = amount / r.usdUah; }
-    else if (currency === "EUR") { amountUAH = amount * r.eurUah; amountUSD = amountUAH / r.usdUah; }
-    else { amountUSD = amount; amountUAH = amount * r.usdUah; } // USD, USDT
-    const data = {
-      date, month, source, amount, currency, note,
-      rateUSD: r.usdUah,
-      rateEUR: currency === "EUR" ? r.eurUah : null,
-      amountUAH: Math.round(amountUAH * 100) / 100,
-      amountUSD: Math.round(amountUSD * 100) / 100,
-      updatedAt: Date.now(),
-    };
     let res;
     if (editingIncomeId) {
+      // Старі перераховані суми й курси журнал не використовує — прибираємо, щоб не брехали
+      Object.assign(data, { amountUAH: deleteField(), amountUSD: deleteField(), rateUSD: deleteField(), rateEUR: deleteField() });
       res = await commit(updateDoc(doc(db, "income_logs", editingIncomeId), data));
-      toast("Запис оновлено" + (res === "slow" ? OFFLINE_NOTE : ""));
+      toast("Зміни збережено" + (res === "slow" ? OFFLINE_NOTE : ""));
     } else {
       data.createdAt = Date.now();
       res = await commit(addDoc(collection(db, "income_logs"), data));
-      toast("Записано: " + source + " — " + fmtAmount(amount, currency) + (res === "slow" ? OFFLINE_NOTE : ""));
+      toast("Записано: " + source + ", " + fmtAmount(amount, currency) + (res === "slow" ? OFFLINE_NOTE : ""));
     }
     resetIncomeForm();
+    updateIncDateHint();
   } catch (e) {
     toastErr(e);
   } finally {
     btn.disabled = false;
-    btn.textContent = editingIncomeId ? "Оновити запис" : "Записати";
+    btn.textContent = editingIncomeId ? "Зберегти зміни" : "Записати";
   }
 });
-
-function editIncome(id) {
-  const e = incomes.find((x) => x.id === id);
-  if (!e) return;
-  editingIncomeId = id;
-  // У ранніх записів дня немає — підставляємо 1-ше число їхнього місяця
-  $("incDate").value = e.date || (incomeMonth(e) + "-01");
-  updateIncDateHint();
-  $("incSource").value = e.source || "";
-  $("incAmount").value = e.amount;
-  $("incCurrency").value = e.currency || "UAH";
-  $("incNote").value = e.note || "";
-  $("incFormTitle").textContent = "Редагування доходу";
-  $("incSave").textContent = "Оновити запис";
-  $("incCancel").hidden = false;
-  $("incFormTitle").scrollIntoView({ behavior: "smooth", block: "center" });
-}
-
-async function deleteIncome(id) {
-  const e = incomes.find((x) => x.id === id);
-  if (!e || !confirm("Видалити «" + e.source + " — " + fmtAmount(e.amount, e.currency) + "»" +
-    (e.date ? " за " + fmtDate(e.date) : "") + "?")) return;
-  try {
-    const res = await commit(deleteDoc(doc(db, "income_logs", id)));
-    if (editingIncomeId === id) resetIncomeForm();
-    toast("Видалено" + (res === "slow" ? OFFLINE_NOTE : ""));
-  } catch (err) { toastErr(err); }
-}
 
 // ================= SERVICE WORKER =================
 if ("serviceWorker" in navigator) {
@@ -1376,30 +1203,34 @@ if ("serviceWorker" in navigator) {
 {
   const trigger = $("fundMenuTrigger");
   const menu = $("fundSideMenu");
-  const closeBtn = $("fundCloseMenu");
   const overlay = $("fundMenuOverlay");
-
-  if (trigger && menu && closeBtn && overlay) {
-    const openMenu = () => {
-      menu.classList.add("open");
-      overlay.classList.add("active");
-      trigger.classList.add("active");
-      document.body.style.overflow = "hidden";
-    };
-    const closeMenu = () => {
-      menu.classList.remove("open");
-      overlay.classList.remove("active");
-      trigger.classList.remove("active");
-      document.body.style.overflow = "";
-    };
-    trigger.addEventListener("click", () => (menu.classList.contains("open") ? closeMenu() : openMenu()));
-    closeBtn.addEventListener("click", closeMenu);
-    overlay.addEventListener("click", closeMenu);
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && menu.classList.contains("open")) closeMenu();
-    });
-  }
+  const openMenu = () => {
+    menu.classList.add("open");
+    menu.setAttribute("aria-hidden", "false");
+    overlay.classList.add("show");
+    trigger.setAttribute("aria-expanded", "true");
+    document.body.classList.add("no-scroll");
+    menu.focus({ preventScroll: true });
+  };
+  const closeMenu = () => {
+    if (!menu.classList.contains("open")) return;
+    menu.classList.remove("open");
+    menu.setAttribute("aria-hidden", "true");
+    overlay.classList.remove("show");
+    trigger.setAttribute("aria-expanded", "false");
+    document.body.classList.remove("no-scroll");
+    trigger.focus({ preventScroll: true });
+  };
+  trigger.addEventListener("click", () => (menu.classList.contains("open") ? closeMenu() : openMenu()));
+  $("fundCloseMenu").addEventListener("click", closeMenu);
+  overlay.addEventListener("click", closeMenu);
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    if (!$("sheet").hidden) closeSheet();
+    else closeMenu();
+  });
 }
 
 // ================= СТАРТ =================
-setTab((() => { try { return localStorage.getItem("fundTab"); } catch (e) { return null; } })());
+setTab(loadPref("fundTab", "capital"));
+onAuthStateChanged(auth, onAuth);
