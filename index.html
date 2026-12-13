@@ -46,13 +46,9 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
     <link rel="manifest" href="manifest.json" />
-    <!-- Порядок важливий:
-         design.css — спільні токени й компоненти (як у Фундаменті);
-         style.css  — стара верстка вкладок (її ж підключають інші модулі, тому не чіпаємо);
-         home.css   — шар головної сторінки: переводить стару верстку на нові токени.
-         Вкладки переходять на нову верстку поетапно; коли перейдуть усі — style.css звідси прибирається. -->
+    <!-- design.css — спільні токени й компоненти (як у Фундаменті); home.css — розкладка головної.
+         Старий style.css головна не підключає: він лишився для модулів, що ще не перейшли на новий дизайн. -->
     <link rel="stylesheet" href="design.css" />
-    <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="home.css" />
   </head>
   <body>
@@ -551,6 +547,7 @@
             </div>
             <div class="body-measurements">
               <div class="body-measurements-title">Заміри тіла, см</div>
+              <p class="hint meas-hint">Сірим — останні значення. Зберігається лише те, що введеш.</p>
               <div class="measurements-grid">
                 <div class="meas-field">
                   <label class="meas-label" for="mNeck">Шия</label>

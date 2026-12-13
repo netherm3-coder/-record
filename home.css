@@ -1,47 +1,14 @@
 /* ================================================================
-   home.css — шар головної сторінки (Кімната Рекордів).
-   Підключається ПІСЛЯ design.css і style.css, лише в index.html.
-
-   style.css спільний з іншими модулями (банки, стрільба, вибіркові,
-   відвідувачі), тому його не чіпаємо: тут старі змінні й класи
-   переводяться на токени design.css. Вкладки переходять на нову
-   верстку поетапно — що вже переведено, прибирається звідси й зі style.css.
+   home.css — розкладка головної сторінки (Кімната Рекордів).
+   Підключається лише в index.html, після design.css (токени й загальні компоненти).
+   style.css головна більше не підключає: він лишився для модулів,
+   які ще не перейшли на новий дизайн (банки, стрільба, вибіркові, відвідувачі).
    ================================================================ */
 
-/* ---------- Старі змінні → нові токени ---------- */
-/* style.css задає --accent фіолетовим і вантажиться після design.css,
-   тож помаранчевий акцент тут повертаємо явно (те саме значення, що в design.css) */
-:root,
-[data-theme="light"] {
-  --accent: #fe9c2d;
-  --bg-color: var(--bg);
-  --card-bg: var(--surface);
-  --text-main: var(--text);
-  --text-muted: var(--text-2);
-  --accent-hover: #e88a1f;
-  --success: var(--up);
-  --danger: var(--down);
-  --danger-hover: var(--down);
-  --highlight: var(--accent);
-  --border: var(--line);
-  --input-bg: var(--surface-2);
-  --shadow: none;
-  --glass-blur: none;
-}
-
 /* ---------- Основа ---------- */
+/* Місце під нижню панель */
 body {
-  display: block;
-  padding: 0 0 calc(100px + var(--safe-b));
-  background: var(--bg);
-  color: var(--text);
-  font-family: var(--font);
-  transition: none;
-}
-/* Розмиті кольорові плями старого дизайну */
-body::before,
-body::after {
-  content: none;
+  padding-bottom: calc(100px + var(--safe-b));
 }
 
 .container {
@@ -50,17 +17,29 @@ body::after {
   padding: 0 var(--pad);
 }
 
-/* Картки й заголовки старих вкладок — у вигляді design.css */
-.card {
-  background: var(--surface);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  border: 0;
-  border-radius: var(--r-l);
-  box-shadow: none;
-  padding: var(--pad);
-  margin-bottom: 12px;
+/* Вкладки: видно лише активну */
+.tab-content { display: none; }
+.tab-content.active { display: block; }
+
+/* Показує app.js (style.display), коли є дані або вхід адміна */
+#loginSection,
+#sportStatusCard,
+#adminPanel,
+#weightAdminPanel,
+#cancelEditBtn,
+#customEx,
+#timeContainer,
+#sprintContainer,
+#shuttleContainer,
+#customResultContainer,
+#oneRmContainer,
+#bodyMapCard,
+#loadMoreBtn,
+#loadMoreWeightBtn,
+#loadMorePhotosBtn {
+  display: none;
 }
+
 .section-title {
   display: flex;
   align-items: center;
@@ -68,14 +47,6 @@ body::after {
   margin: 0 0 10px;
   font-size: 17px;
   font-weight: 700;
-  letter-spacing: 0;
-  text-transform: none;
-  text-align: left;
-  color: var(--text);
-}
-.tab-content > .section-title,
-.sober-section > .section-title {
-  margin-top: 20px;
 }
 
 /* ---------- Шапка й рядок стану ---------- */
@@ -87,7 +58,7 @@ body::after {
 }
 
 /* ---------- Бічне меню ---------- */
-/* Над нижньою панеллю (z 1000), під модальними вікнами (z 10000+) */
+/* Над нижньою панеллю (z 1000), під сповіщеннями (z 10000+) */
 .drawer {
   z-index: 9999;
 }
@@ -123,17 +94,21 @@ a.drawer-row {
    Форма та сама — пристиковане дно із заокругленим верхом
    ================================================================ */
 .bottom-nav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 1000;
   display: flex;
   align-items: center;
   gap: 8px;
+  width: 100%;
   max-width: 560px;
+  margin: 0 auto;
   padding: 8px 12px calc(10px + var(--safe-b));
   background: var(--surface);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
   border-top: 1px solid var(--line);
   border-radius: var(--r-l) var(--r-l) 0 0;
-  box-shadow: none;
 }
 .nav-tabs {
   flex: 1;
@@ -144,26 +119,32 @@ a.drawer-row {
 .nav-btn {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   gap: 3px;
   padding: 7px 4px 6px;
+  border: 0;
   border-radius: var(--r-m);
+  background: transparent;
   color: var(--text-3);
   transition: background-color 0.15s, color 0.15s;
 }
 .nav-btn .nav-icon {
   width: 24px;
   height: 24px;
-  margin: 0;
 }
 .nav-btn span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0;
 }
 .nav-btn.active {
   color: var(--text);
   background: var(--surface-2);
-  transform: none;
 }
 
 /* Кнопка «+» — окреме коло праворуч */
@@ -301,8 +282,9 @@ a.drawer-row {
   padding-bottom: 14px;
 }
 
-/* Поля в стилі design.css (і в панелях, і в старих вкладках) */
+/* Поля в стилі design.css */
 label {
+  display: block;
   margin: 14px 0 6px;
   font-size: 13px;
   font-weight: 500;
@@ -313,6 +295,7 @@ label {
 }
 input,
 select {
+  width: 100%;
   height: 46px;
   padding: 0 12px;
   border: 1px solid transparent;
@@ -330,8 +313,6 @@ input::placeholder {
 input:focus,
 select:focus {
   border-color: var(--accent);
-  box-shadow: none;
-  background: var(--surface-2);
 }
 select {
   padding-right: 34px;
@@ -350,10 +331,13 @@ input[type="date"] {
 /* Перемикач і прапорці — не поле вводу */
 input[type="checkbox"],
 input[type="radio"] {
+  width: auto;
   height: auto;
   padding: 0;
 }
+/* Перемикач design.css: розмір і колір — його, а не поля вводу */
 input.switch {
+  width: 46px;
   height: 28px;
   border: 0;
   border-radius: 999px;
@@ -363,31 +347,54 @@ input.switch:checked {
   background: var(--accent);
 }
 
+/* Час: хв : с (: мс) — поля в рядок, цифри по центру */
 .time-inputs,
 .time-inputs3,
 .shuttle-time-row {
+  display: flex;
+  align-items: center;
   gap: 8px;
 }
+.shuttle-time-row { margin-top: 4px; }
+.time-inputs input,
+.time-inputs3 input,
+.shuttle-time-row input {
+  flex: 1;
+  min-width: 0;
+  text-align: center;
+}
 .time-sep {
+  flex: none;
   font-size: 18px;
   font-weight: 600;
   color: var(--text-3);
 }
 .shuttle-preview {
+  min-height: 24px;
+  margin-top: 10px;
   font-size: 15px;
   font-weight: 600;
   color: var(--text);
+  text-align: center;
 }
 #customEx {
   margin-top: 8px;
 }
+#sprintContainer,
+#shuttleContainer,
+#noteContainer,
+#videoContainer {
+  margin-top: 15px;
+}
 
 /* Швидкі дати — пігулки */
 .date-quick {
+  display: flex;
   gap: 8px;
   margin: 8px 0 0;
 }
 .date-chip {
+  flex: 1;
   height: 34px;
   padding: 0 12px;
   border: 0;
@@ -404,12 +411,17 @@ input.switch:checked {
 
 /* Тип результату — сегментований вибір */
 .res-type-row {
+  display: flex;
+  flex-wrap: wrap;
   gap: 4px;
+  margin-bottom: 12px;
   padding: 4px;
   border-radius: var(--r-m);
   background: var(--surface-2);
 }
 .res-type {
+  flex: 1 1 auto;
+  white-space: nowrap;
   height: 34px;
   padding: 0 10px;
   border: 0;
@@ -423,15 +435,20 @@ input.switch:checked {
   background: var(--pill-on-bg);
   color: var(--pill-on-text);
 }
+/* Поле результату під вибраним типом (показує app.js) */
+.rt-pane { display: none; }
+.res-num-row {
+  display: grid;
+  grid-template-columns: 1.6fr 1fr;
+  gap: 8px;
+}
 
 /* 1ПМ — підказка, а не плашка */
 #oneRmContainer {
   margin-top: 10px;
   padding: 10px 12px;
-  border: 0;
   border-radius: var(--r-s);
   background: var(--surface-2);
-  box-shadow: none;
   color: var(--text-2);
   font-size: 14px;
   font-weight: 500;
@@ -445,10 +462,8 @@ input.switch:checked {
 /* «Нотатка, відео, посилання» */
 .extra-block {
   margin: 16px 0 0;
-  border: 0;
   border-top: 1px solid var(--line);
-  border-radius: 0;
-  background: none;
+  overflow: hidden;
 }
 .extra-block > summary {
   color: var(--text);
@@ -461,42 +476,30 @@ input.switch:checked {
 }
 
 /* Вага й заміри */
-.weight-grid {
-  gap: 10px;
+.weight-grid,
+.measurements-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
 }
-.body-measurements,
-.private-measurements {
+.weight-grid { gap: 10px; }
+.measurements-grid { gap: 0 10px; }
+.body-measurements {
   margin-top: 18px;
-  padding: 14px 0 0;
-  border: 0;
+  padding-top: 14px;
   border-top: 1px solid var(--line);
-  border-radius: 0;
-  background: none;
 }
 .body-measurements-title {
   margin-bottom: 4px;
   font-size: 15px;
   font-weight: 600;
-  color: var(--text);
-  text-transform: none;
 }
-.private-title {
-  color: var(--text) !important;
-}
-.measurements-grid {
-  gap: 0 10px;
+.meas-hint { margin-top: 2px; }
+.meas-field {
+  display: flex;
+  flex-direction: column;
 }
 .meas-label {
   margin: 10px 0 6px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-2);
-  text-transform: none;
-  letter-spacing: 0;
-  padding: 0;
-}
-.meas-field {
-  gap: 0;
 }
 
 .photo-warning {
@@ -699,7 +702,7 @@ input[type="number"]::-webkit-outer-spin-button {
 .sub-pills .pill-sub { font-variant-numeric: tabular-nums; }
 
 .chart-card { margin-top: 12px; padding: 12px 8px 8px 12px; }
-.chart-container { height: 220px; }
+.chart-container { position: relative; width: 100%; height: 220px; }
 
 /* Результат / Час над графіком */
 .metric-switch {
@@ -776,7 +779,7 @@ input[type="number"]::-webkit-outer-spin-button {
 .row-amt .tnum { overflow-wrap: anywhere; }
 .row-pb { margin-top: 1px; font-size: 12px; font-weight: 600; color: var(--accent); }
 [data-theme="light"] .row-pb { color: var(--warn); }
-.load-more-btn { margin-top: 14px; }
+.load-more-btn { margin: 14px 0 30px; }
 
 /* Панель запису */
 .ent-val {
@@ -808,7 +811,10 @@ input[type="number"]::-webkit-outer-spin-button {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
-  text-align: left;
+}
+#bmiContainer {
+  margin: 15px 0 20px;
+  text-align: center;
 }
 .stats3[hidden] { display: none; }
 .stats3 .stat-value {
@@ -827,39 +833,75 @@ input[type="number"]::-webkit-outer-spin-button {
 .row-diff { margin-top: 1px; font-size: 12px; font-weight: 600; }
 
 /* Карта пропорцій */
-#bodyMapCard { padding: var(--pad); background: var(--surface); }
-.body-map-wrapper { max-width: 230px; margin: 4px auto 0; }
-.body-map-svg { filter: none; }
+.body-map-wrapper {
+  position: relative;
+  width: 100%;
+  max-width: 230px;
+  margin: 4px auto 0;
+}
+.body-map-svg { display: block; width: 100%; height: auto; }
 .body-shape {
   fill: var(--surface-2);
   stroke: var(--line-strong);
   stroke-width: 2;
   stroke-linejoin: round;
 }
+/* Мітки замірів: координати й translate(-50%, -50%) ставить app.js */
+.body-markers {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
 .body-marker {
+  position: absolute;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   padding: 3px 7px;
-  border: 0;
   border-radius: 8px;
   background: var(--bg);
   color: var(--text);
   font-size: 12px;
   font-weight: 700;
   box-shadow: 0 0 0 1px var(--line-strong);
+  pointer-events: auto;
 }
-.body-marker::after { background: var(--accent); }
+/* Крапка під міткою — на м'яз */
+.body-marker::after {
+  content: "";
+  width: 4px;
+  height: 4px;
+  margin-top: 2px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+/* Назва заміру — над міткою при наведенні */
 .body-marker::before {
+  content: attr(data-label);
+  position: absolute;
+  bottom: 130%;
+  left: 50%;
+  padding: 5px 12px;
+  border-radius: 8px;
   background: var(--toast-bg);
   color: #ffffff;
-  border: 0;
+  font-size: 12px;
   font-weight: 500;
+  white-space: nowrap;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateX(-50%) translateY(10px);
+  transition: opacity 0.15s, transform 0.15s;
 }
-.body-marker:hover {
-  transform: translate(-50%, -50%) !important;
-  border-color: transparent !important;
-  background: var(--bg) !important;
-  box-shadow: 0 0 0 1px var(--accent);
+.body-marker:hover { z-index: 20; box-shadow: 0 0 0 1px var(--accent); }
+.body-marker:hover::before {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%);
 }
-.marker-diff { font-size: 10px; font-weight: 700; }
+.body-marker span { display: block; }
+.marker-diff { margin-top: 1px; font-size: 10px; font-weight: 700; }
 .marker-up { color: var(--up); }
 .marker-down { color: var(--down); }
 .body-map-hint { margin-top: 10px; text-align: center; }
@@ -966,6 +1008,7 @@ input[type="number"]::-webkit-outer-spin-button {
 .ab-badge-lg { width: 76px; height: 76px; }
 .ab-badge-lg svg { width: 38px; height: 38px; }
 
+.achievements-container { padding: 0 4px; }
 .ab-hero { padding-bottom: 12px; }
 .ab-of { color: var(--text-2); font-weight: 600; }
 .ab-bar {
@@ -1059,36 +1102,78 @@ input[type="number"]::-webkit-outer-spin-button {
 .ab-step-side { flex: none; font-size: 13px; color: var(--text-2); }
 .ab-step.done .ab-step-side { color: var(--up); font-weight: 700; }
 
-/* Сповіщення про нове досягнення */
+/* Сповіщення про нове досягнення — над нижньою панеллю */
 .ach-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(90px + var(--safe-b));
+  z-index: 10001;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(92vw, 360px);
+  padding: 12px 16px;
+  border-radius: var(--r-m);
   background: var(--toast-bg);
   color: #ffffff;
-  border: 0;
-  border-radius: var(--r-m);
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
+  opacity: 0;
+  transform: translate(-50%, 40px);
+  transition: opacity 0.3s, transform 0.3s;
 }
+.ach-toast.visible { opacity: 1; transform: translate(-50%, 0); }
 .ach-toast-icon { font-size: 0; }
 .ach-toast-icon .ab-badge { width: 40px; height: 40px; }
 .ach-toast-icon .ab-badge svg { width: 21px; height: 21px; }
-.ach-toast-title { color: rgba(255, 255, 255, 0.7); font-size: 12px; font-weight: 500; text-transform: none; letter-spacing: 0; }
-.ach-toast-name { color: #ffffff; font-weight: 700; }
-.ach-toast-reward { color: var(--up); }
+.ach-toast-title { color: rgba(255, 255, 255, 0.7); font-size: 12px; font-weight: 500; }
+.ach-toast-name { margin: 2px 0; color: #ffffff; font-size: 16px; font-weight: 700; }
+.ach-toast-reward { color: var(--up); font-size: 12px; }
+
+/* Коротке сповіщення (showToast) — як тост design.css, над нижньою панеллю */
+.app-toast {
+  position: fixed;
+  left: 50%;
+  bottom: calc(96px + var(--safe-b));
+  z-index: 10050;
+  max-width: min(92vw, 520px);
+  padding: 12px 16px;
+  border-radius: var(--r-m);
+  background: var(--toast-bg);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 500;
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 16px);
+  transition: opacity 0.2s, transform 0.2s;
+}
+.app-toast.show { opacity: 1; transform: translate(-50%, 0); }
+.app-toast-err { background: var(--down); }
 
 /* ================================================================
    ІНСТРУКЦІЯ, ЕКСПОРТ, ВХІД
    ================================================================ */
-.info-body { padding-bottom: 8px; }
+.info-body { padding-bottom: 8px; font-size: 15px; line-height: 1.6; }
 .info-intro { margin: 2px 0 6px; color: var(--text-2); }
 .info-body h3 { margin: 16px 0 6px; font-size: 15px; font-weight: 700; color: var(--text); }
 .info-body ul { margin: 0; padding-left: 18px; }
 .info-body li { margin: 6px 0; color: var(--text-2); }
 .info-body li b { color: var(--text); font-weight: 600; }
-.export-info { margin: 4px 0 8px; color: var(--text-2); }
+.export-info { margin: 4px 0 8px; color: var(--text-2); font-size: 14px; line-height: 1.5; text-align: center; }
 
-/* Стара кнопка «primary-btn» (вхід) — як головна дія design.css */
+/* Ціль рекорду — одне велике число */
+#goalInput {
+  margin-bottom: 15px;
+  padding: 10px;
+  font-size: 24px;
+  font-weight: 700;
+  text-align: center;
+}
+
+/* Кнопка входу — головна дія design.css */
 button.primary-btn {
+  width: 100%;
   min-height: 48px;
   padding: 0 20px;
   margin-top: 16px;
@@ -1098,10 +1183,7 @@ button.primary-btn {
   color: var(--on-accent);
   font-size: 16px;
   font-weight: 600;
-  letter-spacing: 0;
-  box-shadow: none;
 }
-button.primary-btn:hover { transform: none; box-shadow: none; }
 button.primary-btn:active { filter: brightness(0.92); }
 .login-card .section-title { margin-bottom: 6px; }
 .login-input-mt { margin-top: 10px; }
@@ -1110,8 +1192,4 @@ button.primary-btn:active { filter: brightness(0.92); }
 input:focus-visible,
 select:focus-visible {
   outline: none;
-}
-/* Помаранчевий текст на білому — темніший відтінок, як у Фундаменті */
-[data-theme="light"] {
-  --highlight: var(--warn);
 }

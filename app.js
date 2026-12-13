@@ -128,27 +128,37 @@ themeBtn?.addEventListener("click", () => {
 });
 
 // === РЯДОК СТАНУ ===
-// Код по всьому файлу пише сюди текст з емодзі («Хмара синхронізована ✅»).
-// Тут емодзі прибирається, а стан показує кольорова крапка, як у Фундаменті.
-{
-  const st = document.getElementById("status");
-  if (st) {
-    const kindOf = (t) =>
-      /помилк|не вдалося|немає доступу|❌|⚠/i.test(t) ? "err"
-      : /офлайн|не в хмарі/i.test(t) ? "warn"
-      : /синхроніз|збережено|оновлено|додано|видалено/i.test(t) ? "ok"
-      : "";
-    const sync = () => {
-      const raw = st.textContent;
-      const kind = kindOf(raw);
-      const clean = raw.replace(/[\s\p{Extended_Pictographic}️]+$/u, "").replace(/^[\p{Extended_Pictographic}️\s]+/u, "");
-      if (clean !== raw) st.textContent = clean;
-      st.className = "status" + (kind ? " status-" + kind : "");
-    };
-    new MutationObserver(sync).observe(st, { childList: true, characterData: true, subtree: true });
-    sync();
-  }
+// Текст і кольорова крапка, як у Фундаменті: ok — зелена, warn — помаранчева,
+// err — червона, без стану — сіра (дія триває).
+const _statusEl = document.getElementById("status");
+let _statusTimer = 0;   // поки показується результат дії
+let _statusBusy = false; // поки дія триває («Збереження…»)
+function setStatus(text, kind = "") {
+  if (!_statusEl) return;
+  clearTimeout(_statusTimer);
+  _statusTimer = 0;
+  // Без стану (сіра крапка) — дія ще триває
+  _statusBusy = !kind;
+  _statusEl.textContent = text;
+  _statusEl.className = "status" + (kind ? " status-" + kind : "");
 }
+// Звичайний стан: хмара доступна або телефон без мережі
+function setStatusIdle() {
+  if (navigator.onLine === false) setStatus("Офлайн — синхронізується, коли буде мережа", "warn");
+  else setStatus("Хмара синхронізована", "ok");
+}
+// Нові дані з бази: звичайний стан, але не перебиваючи дію чи її результат
+function statusFromSnapshot() {
+  if (!_statusTimer && !_statusBusy) setStatusIdle();
+}
+// Повідомлення на кілька секунд, потім звичайний стан
+function flashStatus(text, kind = "ok", ms = 3000) {
+  setStatus(text, kind);
+  _statusTimer = setTimeout(setStatusIdle, ms);
+}
+window.addEventListener("online", setStatusIdle);
+window.addEventListener("offline", setStatusIdle);
+
 // === ЛОГІКА ВІКНА "ФУНКЦІОНАЛ" ===
 const infoBtn = document.getElementById("infoBtn");
 const infoModal = document.getElementById("infoModal");
@@ -402,29 +412,6 @@ let myChartInstance = null;
 let allGoals = {};
 let pedestalData = {};
 
-// Іконки для динамічно згенерованого HTML (img-теги з themed-icon)
-const ICONS = {
-  cal:      `<img src="assets/icons/calendar.svg"    class="themed-icon js-icon" alt="">`,
-  edit:     `<img src="assets/icons/edit.svg"         class="themed-icon js-icon" alt="">`,
-  note:     `<img src="assets/icons/note.svg"         class="themed-icon js-icon" alt="">`,
-  video:    `<img src="assets/icons/video.svg"        class="themed-icon js-icon" alt="">`,
-  crown:    `<img src="assets/icons/crown.svg"        class="themed-icon js-icon" alt="">`,
-  bulb:     `<img src="assets/icons/lightbulb.svg"   class="themed-icon js-icon" alt="">`,
-  medal:    `<img src="assets/gear/dogtags.png"       class="themed-icon js-icon" alt="">`,
-  fire:     `<img src="assets/icons/fire.svg"         class="themed-icon js-icon" alt="">`,
-  bolt:     `<img src="assets/icons/bolt.svg"         class="themed-icon js-icon" alt="">`,
-  trophy:   `🏆`,
-  shield:   `<img src="assets/gear/vest.png"          class="themed-icon js-icon" alt="">`,
-  target:   `<img src="assets/icons/target.svg"       class="themed-icon js-icon" alt="">`,
-    // Кольорові inline SVG — не потребують themed-icon фільтру
-      muscle: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#10b981" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;width:16px;height:16px;color:#10b981"><rect x="2" y="10" width="3" height="4" rx="1"/><rect x="19" y="10" width="3" height="4" rx="1"/><rect x="5" y="8" width="3" height="8" rx="1"/><rect x="16" y="8" width="3" height="8" rx="1"/><line x1="8" y1="12" x2="16" y2="12"/></svg>`,
-      
-        timer: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#6366f1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;width:16px;height:16px;color:#6366f1"><circle cx="12" cy="13" r="7"/><polyline points="12 10 12 13 14 15"/><line x1="10" y1="2" x2="14" y2="2"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="19" y1="5" x2="17" y2="7"/></svg>`,
-        
-          location: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#f43f5e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;width:16px;height:16px;color:#f43f5e"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>`,
-          
-            chart: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="#f59e0b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align:middle;width:16px;height:16px;color:#f59e0b"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/><polyline points="4 16 8 12 14 8 18 10 22 7"/><polyline points="19 7 22 7 22 10"/></svg>`,
-};
 // === КЕШУВАННЯ DOM-ЕЛЕМЕНТІВ (Для продуктивності) ===
 const DOM = {
   exSelect: document.getElementById("exSelect"),
@@ -451,7 +438,6 @@ const DOM = {
   saveBtn: document.getElementById("saveBtn"),
   cancelEditBtn: document.getElementById("cancelEditBtn"),
   oneRmContainer: document.getElementById("oneRmContainer"),
-  statusMsg: document.getElementById("status"),
 };
 
 // Тепер статистика бере ключі зі словника
@@ -1335,10 +1321,10 @@ function renderGlobalStats() {
 // Перестав тренуватись — звання падає; рекорд за весь час — у «Абсолютних рекордах».
 const STATUS_DAYS = 90;
 const STATUS_LEVELS = [
-  { name: "Рекрут", from: 1.0, to: 1.2, color: "var(--text-muted)" },
-  { name: "Атлет", from: 1.2, to: 1.5, color: "var(--success)" },
-  { name: "КМС", from: 1.5, to: 1.8, color: "var(--highlight)" },
-  { name: "Еліта", from: 1.8, to: Infinity, color: "var(--danger)" },
+  { name: "Рекрут", from: 1.0, to: 1.2, color: "var(--text-2)" },
+  { name: "Атлет", from: 1.2, to: 1.5, color: "var(--up)" },
+  { name: "КМС", from: 1.5, to: 1.8, color: "var(--warn)" },
+  { name: "Еліта", from: 1.8, to: Infinity, color: "var(--down)" },
 ];
 let _statusWorkouts = null; // усі записи за 90 днів (null — ще не завантажено)
 let _statusUnsub = null;
@@ -1396,7 +1382,7 @@ function renderSportStatus() {
       return;
     }
     elLevel.innerText = "—";
-    elLevel.style.color = "var(--text-muted)";
+    elLevel.style.color = "var(--text-2)";
     elCoef.innerText = "—";
     elFill.style.width = "0%";
     elHint.innerText = !hasWeight
@@ -1890,7 +1876,7 @@ window.listenToWorkouts = () => {
     listenToPedestal();
     listenToStatusWindow();
 
-    document.getElementById("status").innerText = "Хмара синхронізована ✅";
+    statusFromSnapshot();
   });
 };
 
@@ -2740,7 +2726,7 @@ document.getElementById("saveBtn").addEventListener("click", async () => {
 
     // 4. Блокуємо UI
     document.getElementById("saveBtn").disabled = true;
-    document.getElementById("status").innerText = "Збереження...";
+    setStatus("Збереження…");
 
     // 5. Делегуємо роботу з базою даних
     const commitRes = await processWorkoutDB(
@@ -2753,12 +2739,10 @@ document.getElementById("saveBtn").addEventListener("click", async () => {
     else clearForm();
     window.closeSheet?.();
 
-    document.getElementById("status").innerText = "Рекорд збережено 🏆";
+    if (commitRes === "slow") flashStatus("Рекорд збережено на телефоні", "warn");
+    else flashStatus("Рекорд збережено");
     showToast("Збережено: " + exerciseName + " — " + finalResult +
       (commitRes === "slow" ? " · офлайн: синхронізується, коли буде мережа" : ""));
-    setTimeout(() => {
-      document.getElementById("status").innerText = "Хмара синхронізована ✅";
-    }, 3000);
   } catch (err) {
     if (err.message && !err.code) {
       // Помилки валідації з нашого Builder'а (генеруються через throw new Error)
@@ -2768,7 +2752,7 @@ document.getElementById("saveBtn").addEventListener("click", async () => {
     } else {
       showToast("Помилка: " + err.message, "err");
     }
-    document.getElementById("status").innerText = "Хмара синхронізована ✅";
+    setStatusIdle();
   } finally {
     document.getElementById("saveBtn").disabled = false;
   }
@@ -2782,7 +2766,7 @@ window.deleteEntry = async (id) => {
   const workout = allWorkouts.find((x) => x.id === id);
   if (workout) {
     try {
-      document.getElementById("status").innerText = "Видалення...";
+      setStatus("Видалення…");
 
       const batch = writeBatch(db); // Відкриваємо пакетну транзакцію
 
@@ -2800,17 +2784,15 @@ window.deleteEntry = async (id) => {
       // Видалений запис міг бути рекордом — перераховуємо цю вправу
       _recomputePedestal([workout.exercise]);
 
-      document.getElementById("status").innerText = res === "slow" ? "Видалено (офлайн) 🗑️" : "Видалено 🗑️";
-      setTimeout(() => {
-        document.getElementById("status").innerText = "Хмара синхронізована ✅";
-      }, 2000);
+      if (res === "slow") flashStatus("Видалено на телефоні", "warn", 2000);
+      else flashStatus("Видалено", "ok", 2000);
     } catch (e) {
       if (e.code === "permission-denied") {
         alert("🛡️ Доступ заборонено! База захищена правилами безпеки.");
       } else {
         alert("Помилка при видаленні: " + e.message);
       }
-      document.getElementById("status").innerText = "Помилка видалення ❌";
+      flashStatus("Помилка видалення", "err", 4000);
     }
   }
 };
@@ -2909,9 +2891,8 @@ window.addEventListener("online", () => {
 // Зал Слави + П'єдестал з усієї історії. Без alert і без перезавантаження.
 window.syncGlobalStats = async () => {
   if (!isAdmin) return;
-  const statusEl = document.getElementById("status");
   try {
-    statusEl.innerText = "Перерахунок усієї історії…";
+    setStatus("Перерахунок усієї історії…");
     const querySnapshot = await getDocsFromServer(collection(db, "workouts"));
     const allW = querySnapshot.docs.map((d) => migrateWorkout({ id: d.id, ...d.data() }));
 
@@ -2931,11 +2912,11 @@ window.syncGlobalStats = async () => {
     await setDoc(doc(db, "stats", "global"), totals, { merge: true });
     await setDoc(doc(db, "stats", "pedestal"), newPedestal);
     _setPedestalDirty([]);
-    statusEl.innerText = "Хмара синхронізована ✅";
+    setStatusIdle();
     showToast("Рекорди перераховано: " + allW.length + " записів");
   } catch (e) {
     console.error("Перерахунок:", e);
-    statusEl.innerText = "Хмара синхронізована ✅";
+    setStatusIdle();
     showToast(e && e.code === "unavailable" ? "Потрібна мережа для перерахунку" : "Помилка перерахунку: " + (e.code || e.message), "err");
   }
 };
@@ -3153,9 +3134,8 @@ function _latestPrivVals() {
 function _warnPrivRules() {
   if (_privRulesWarned) return;
   _privRulesWarned = true;
-  const st = document.getElementById("status");
-  if (st) st.innerText = "⚠️ Додай правило weight_private у Firestore";
-  if (window.showToast) window.showToast("🔒 Немає доступу до weight_private — додай правило у Firestore", "err");
+  setStatus("Додай правило weight_private у Firestore", "err");
+  if (window.showToast) window.showToast("Немає доступу до weight_private — додай правило у Firestore", "err");
 }
 
 window.listenToPrivateWeight = () => {
@@ -3226,7 +3206,7 @@ async function _migratePrivateWeight() {
     localStorage.setItem(PRIV_CHECK_KEY, String(Date.now()));
     const moved = jobs.filter((j) => Object.keys(j.priv).length).length;
     console.log("🔒 weight -> weight_private: очищено", jobs.length, "записів, перенесено", moved);
-    if (moved && window.showToast) window.showToast("🔒 Приватні заміри перенесено в захищену колекцію (" + moved + ")");
+    if (moved && window.showToast) window.showToast("Приватні заміри перенесено в захищену колекцію (" + moved + ")");
   } catch (e) {
     _privMigrationDone = false;
     console.warn("Private weight migration:", e);
@@ -3237,51 +3217,50 @@ async function _migratePrivateWeight() {
 // --- АВТОЗАПОВНЕННЯ ФОРМИ З ОСТАННЬОГО ЗВАЖУВАННЯ ---
 window.autofillWeightForm = (force) => {
   if (!allWeights || allWeights.length === 0) return;
+  // У режимі редагування форма показує сам запис — не чіпаємо
+  if (_editingWeightId) return;
 
-  const last = allWeights.find((w) => BODY_KEYS.some((k) => _measVal(w, k) > 0)) || allWeights[0];
-
-  const fieldMap = {
-    mNeck:        "neck",
-    mShoulders:   "shoulders",
-    mChest:       "chest",
-    mWaist:       "waist",
-    mBicep:       "bicep",
-    mThigh:       "thigh",
-    mCalf:        "calf",
-    mForearm:     "forearm",
+  // Нова вага й заміри: останні значення — лише сірою підказкою в полі.
+  // Раніше вони підставлялись значенням і зберігались у новий запис як сьогоднішні,
+  // тож карта пропорцій порівнювала копію з копією.
+  // force — відкриття форми для нового запису: очищаємо введене раніше.
+  const hint = (el, v) => {
+    if (!el) return;
+    el.placeholder = v > 0 ? String(v) : "—";
+    if (force) el.value = "";
   };
 
-  Object.entries(fieldMap).forEach(([id, key]) => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    const val = _measVal(last, key);
-    if ((force || !el.value) && val > 0) el.value = val;
+  Object.entries(WEIGHT_FIELD_MAP).forEach(([id, key]) => {
+    // Для кожного заміру — найсвіжіший запис, де він є
+    const rec = allWeights.find((w) => _measVal(w, key) > 0);
+    hint(document.getElementById(id), rec ? _measVal(rec, key) : 0);
   });
 
   // Приватні — тільки адміну, з weight_private
   if (isAdmin) {
     const priv = _latestPrivVals();
     [["mPenisLength", "penisLength"], ["mPenisGirth", "penisGirth"]].forEach(([id, key]) => {
-      const el = document.getElementById(id);
-      if (!el) return;
-      if ((force || !el.value) && priv[key] > 0) el.value = priv[key];
+      hint(document.getElementById(id), priv[key] || 0);
     });
   }
 
-  // Зріст — з останнього запису, де він є
+  // Вага — теж підказкою: без введеної ваги запис не збережеться, випадкового дубля не буде
+  const wRec = allWeights.find((w) => parseFloat(w.weight) > 0);
+  hint(document.getElementById("weightValue"), wRec ? parseFloat(wRec.weight) : 0);
+
+  // Зріст майже не змінюється і потрібен для ІМТ — лишається значенням
   const heightEl = document.getElementById("userHeight");
   const hRec = allWeights.find((w) => parseFloat(w.height) > 0);
   if (heightEl && (force || !heightEl.value) && hRec) {
     heightEl.value = parseFloat(hRec.height);
     localStorage.setItem("userHeight", hRec.height);
   }
+};
 
-  // Вага тіла — з найсвіжішого зважування (раніше бралась із запису з замірами, тобто могла бути старою)
-  const weightEl = document.getElementById("weightValue");
-  const wRec = allWeights.find((w) => parseFloat(w.weight) > 0);
-  if (weightEl && (force || !weightEl.value) && wRec) {
-    weightEl.value = parseFloat(wRec.weight);
-  }
+// Поле форми → ключ заміру
+const WEIGHT_FIELD_MAP = {
+  mNeck: "neck", mShoulders: "shoulders", mChest: "chest", mWaist: "waist",
+  mBicep: "bicep", mThigh: "thigh", mCalf: "calf", mForearm: "forearm",
 };
 
 // Збереження нової ваги
@@ -3335,7 +3314,7 @@ if (saveWeightBtn) {
     }
 
     try {
-      document.getElementById("status").innerText = "Збереження даних тіла...";
+      setStatus("Збереження даних тіла…");
 
       const editing = !!_editingWeightId;
       const dataToWrite = {
@@ -3403,11 +3382,9 @@ if (saveWeightBtn) {
       });
 
       window.closeSheet?.();
-      document.getElementById("status").innerText = "Дані тіла оновлено ⚖️";
-      setTimeout(() => {
-        document.getElementById("status").innerText = "Хмара синхронізована ✅";
-      }, 3000);
+      flashStatus("Дані тіла оновлено");
     } catch (err) {
+      setStatusIdle();
       alert("Помилка: " + err.message);
     }
   });
@@ -3450,21 +3427,24 @@ window.editWeightEntry = (id) => {
   const heightEl = document.getElementById("userHeight");
   if (heightEl && entry.height) heightEl.value = entry.height;
 
-  const fieldMap = {
-    mNeck: "neck", mShoulders: "shoulders", mChest: "chest",
-    mWaist: "waist", mBicep: "bicep", mThigh: "thigh",
-    mCalf: "calf", mForearm: "forearm",
-  };
-  Object.entries(fieldMap).forEach(([elId, key]) => {
+  // Порожнє поле в редагуванні — заміру в цьому записі немає (без підказок з інших записів)
+  if (weightValueEl) weightValueEl.placeholder = "—";
+  Object.entries(WEIGHT_FIELD_MAP).forEach(([elId, key]) => {
     const el = document.getElementById(elId);
     const v = _measVal(entry, key);
-    if (el) el.value = v > 0 ? v : "";
+    if (el) {
+      el.value = v > 0 ? v : "";
+      el.placeholder = "—";
+    }
   });
   // Приватні — з weight_private
   [["mPenisLength", "penisLength"], ["mPenisGirth", "penisGirth"]].forEach(([elId, key]) => {
     const el = document.getElementById(elId);
     const v = _privValFor(id, entry, key);
-    if (el) el.value = v > 0 ? v : "";
+    if (el) {
+      el.value = v > 0 ? v : "";
+      el.placeholder = "—";
+    }
   });
 
   // Показуємо кнопку "Скасувати" і міняємо текст кнопки збереження
@@ -3887,7 +3867,7 @@ if (document.getElementById("savePhotoBtn")) {
       }
 
       try {
-        document.getElementById("status").innerText = "Збереження фото...";
+        setStatus("Збереження фото…");
         await addDoc(collection(db, "photos"), {
           date: date,
           url: url,
@@ -3895,8 +3875,9 @@ if (document.getElementById("savePhotoBtn")) {
         });
         document.getElementById("photoUrl").value = "";
         window.closeSheet?.();
-        document.getElementById("status").innerText = "Фото додано ✅";
+        flashStatus("Фото додано");
       } catch (err) {
+        setStatusIdle();
         if (err.code === "permission-denied") {
           alert(
             "🛡️ Доступ заборонено! Тільки власник може додавати фотографії.",
