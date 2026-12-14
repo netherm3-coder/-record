@@ -1,6 +1,9 @@
 // ================================================================
-//  secret_module/secret.js — Архів v2
-//  Firebase: private_logs { timestamp, type, note, is_hardcore, userId }
+//  secret_module/secret.js — Архів
+//  Дані: private_logs { timestamp, type: "reset", note, is_hardcore, is_s, userId,
+//                       country?, country_code?, city? } — країна лише для закордонних.
+//  Вигляд: secret.css на токенах design.css; журнал, панелі й поля — компоненти головної (home.css).
+//  Відкривається вікном поверх головної з бічного меню; «Назад» закриває спершу панель, потім Архів.
 // ================================================================
 
 import { getApps, getApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
@@ -9,7 +12,15 @@ import {
   getFirestore, collection, onSnapshot, query, orderBy, deleteDoc, doc, limit,
   setDoc, updateDoc, deleteField,
 } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+// Через простір імен: якщо в старому firebase-config.js немає ADMIN_UID, модуль не падає
+import * as cfg from "../firebase-config.js";
 
+// Акаунт власника. Порожньо — Архів відкривається будь-якому акаунту, що увійшов.
+const ADMIN_UID = String(cfg.ADMIN_UID || "");
+
+// ================================================================
+//  МЕДІА
+// ================================================================
 const MEDIA_FILES = [
   "assets/redvid_io_violating_that_throatpussy_of_hers.gif",
   "assets/RDT_20260421_2301107487583688953369648.jpg",
@@ -20,321 +31,206 @@ const MEDIA_FILES = [
   "assets/Final1.mp4",
   "assets/final2.mp4",
 ];
-
-const MEDIA_PASS = "555";   // код на вкладку «Медіа»
+const MEDIA_PASS = "555"; // код на вкладку «Медіа»
 // Код питаємо раз за сесію: закрив і знову відкрив Архів — не питає.
 // Закриєш застосунок (вкладку) повністю — спитає знову.
 const MEDIA_OK_KEY = "smMediaOk";
-var _mediaUnlocked = false;
-function _isMediaUnlocked() {
-  if (_mediaUnlocked) return true;
-  try { return sessionStorage.getItem(MEDIA_OK_KEY) === "1"; } catch (e) { return false; }
-}
-function _rememberMediaUnlock() {
-  _mediaUnlocked = true;
-  try { sessionStorage.setItem(MEDIA_OK_KEY, "1"); } catch (e) { /* noop */ }
-}
-var _keyHandler = null;
-var _unsub = null;
-var _allLogs = [];
-var _manualLoc = null; // країна для форми «Вручну»
+const MEDIA_MUTE_AFTER = 34000; // звук сам вимикається після 34 с без дотиків
 
+// ================================================================
+//  СТАН
+// ================================================================
+const DAY = 86400000;
+const HEAT_WEEKS = 36; // теплокарта й вікно коефіцієнтів — 36 тижнів (252 дні)
+const PAGE = 30;       // записів журналу за раз
+
+let _root = null;      // #smOverlay
+let _db = null;
+let _uid = "";
+let _unsub = null;
+let _logs = [];        // записи власника, від нових
+let _loaded = false;
+let _loadError = false;
+let _tab = "overview";
+let _shown = PAGE;
+let _byDay = {};       // "YYYY-MM-DD" → записи дня (без S) — для теплокарти
+let _hmSel = "";       // вибраний день теплокарти
+let _sheets = [];      // відкриті панелі, верхня — остання
+let _opener = null;
+let _form = null;      // { id: null|string, loc }
+let _logId = "";       // запис у панелі деталей
+let _delArmed = 0;     // таймер підтвердження видалення
+let _pick = null;      // { sel, onPick }
+let _media = null;     // { stop() } після першого відкриття вкладки
+let _mediaUnlocked = false;
+let _histPushed = false;
+let _ignorePop = 0;
+let _popBound = false;
+
+// ================================================================
+//  ВХІД
+// ================================================================
 export async function openSecretModule() {
-  if (getApps().length === 0 || !getAuth(getApp()).currentUser) { _show404(); return; }
-  _showContent();
-}
-
-// ================================================================
-//  CLIPBOARD EXPORT FOR AI
-// ================================================================
-function copyAiPrompt() {
-  var normal = _normalLogs();
-  var totalCount = normal.length;
-  var hardcoreCount = normal.filter(function (l) { return _isHardcore(l); }).length;
-  var sCount = _allLogs.filter(function (l) { return _isS(l); }).length;
-  var now = new Date();
-
-  // R_dop (без впливу + та S)
-  var S = _getStreak(now);
-  var sevenAgo = now.getTime() - 7 * 86400000;
-  var N_7d = 0;
-  normal.forEach(function (l) { if (l.timestamp >= sevenAgo && !_isHardcore(l)) N_7d++; });
-  var R_dop = (Math.log(S + 1) * 5 - (N_7d * 2.5)) * -1;
-  R_dop = Math.round(R_dop * 100) / 100;
-
-  // Останні 10 (без S)
-  var last10 = normal.slice(0, 10).map(function (l) {
-    var d = new Date(l.timestamp);
-    var ds = String(d.getDate()).padStart(2, "0") + "." + String(d.getMonth() + 1).padStart(2, "0") + " " +
-      String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
-    var tag = _isHardcore(l) ? " [+]" : "";
-    return ds + tag;
-  }).join("\n");
-
-  var text = "Дій як нейробіолог. Проаналізуй мої дані.\n" +
-    "Метрики: Поточний індекс R_dop=" + R_dop + ", Всього записів " + totalCount +
-    ", З них з обтяженням (+) " + hardcoreCount +
-    (sCount > 0 ? ", Окремих S-записів: " + sCount : "") + ".\n" +
-    "Стрік (днів без зривів): " + S + "\n" +
-    "Останні 10 записів:\n" + last10 + "\n\n" +
-    "Завдання: Дай коротку критичну, суху оцінку мого стану. Вкажи на слабкість, якщо динаміка негативна. Без дипломатії.";
-
-  // Clipboard API з fallback
-  if (navigator.clipboard && navigator.clipboard.writeText) {
-    navigator.clipboard.writeText(text).then(function () {
-      _showToast("Скопійовано в буфер");
-    }).catch(function () { _fallbackCopy(text); });
-  } else {
-    _fallbackCopy(text);
-  }
-}
-
-function _fallbackCopy(text) {
-  var ta = document.createElement("textarea");
-  ta.value = text;
-  ta.style.cssText = "position:fixed;top:-9999px;left:-9999px;opacity:0";
-  document.body.appendChild(ta);
-  ta.select();
-  try { document.execCommand("copy"); _showToast("Скопійовано в буфер"); }
-  catch (e) { _showToast("Не вдалось скопіювати"); }
-  document.body.removeChild(ta);
-}
-
-function _showToast(msg) {
-  var old = document.querySelector(".sm-toast");
-  if (old) old.remove();
-  var el = document.createElement("div");
-  el.className = "sm-toast";
-  el.textContent = msg;
-  document.body.appendChild(el);
-  requestAnimationFrame(function () { el.classList.add("sm-toast-visible"); });
-  setTimeout(function () { el.classList.remove("sm-toast-visible"); setTimeout(function () { el.remove(); }, 300); }, 2000);
-}
-
-// ================================================================
-//  HELPERS
-// ================================================================
-function _isHardcore(log) {
-  // Підтримка нового поля is_hardcore та старого формату через note
-  if (log.is_hardcore === true) return true;
-  if (log.note && log.note.indexOf("+") !== -1) return true;
-  return false;
-}
-
-function _isS(log) {
-  return log.is_s === true;
-}
-
-function _normalLogs() {
-  // Логи без S-рангу — використовуються в усіх формулах
-  return _allLogs.filter(function (l) { return !_isS(l); });
-}
-
-function _dayStart(ts) {
-  var d = new Date(ts);
-  d.setHours(0, 0, 0, 0);
-  return d.getTime();
-}
-
-function _getStreak(now) {
-  // Тільки НЕ-hardcore і НЕ-S записи впливають на стрік
-  var nonHC = _allLogs.filter(function (l) { return !_isHardcore(l) && !_isS(l); });
-  if (nonHC.length === 0) return _allLogs.length > 0 ? 252 : 0;
-  var lastTs = Math.max.apply(null, nonHC.map(function (l) { return l.timestamp; }));
-  // Рахуємо КАЛЕНДАРНІ доби, а не сирі 24-годинні проміжки:
-  // запис учора о 23:00 і зараз 08:00 — це вже 1 день, а не 0.
-  var days = Math.round((_dayStart(now.getTime()) - _dayStart(lastTs)) / 86400000);
-  return days < 0 ? 0 : days;
-}
-
-function _fmtDate(ts) {
-  var d = new Date(ts);
-  return String(d.getDate()).padStart(2, "0") + "." + String(d.getMonth() + 1).padStart(2, "0") + "." +
-    d.getFullYear() + " " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0");
-}
-
-function _esc(s) { return s ? String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;") : ""; }
-
-// ================================================================
-//  MAIN CONTENT
-// ================================================================
-function _showContent() {
-  _ensureStyles(); _removeExisting();
-
-  var overlay = document.createElement("div");
-  overlay.id = "smOverlay";
-  overlay.className = "sm-overlay";
-
-  overlay.innerHTML =
-    '<div class="sm-shell">' +
-      '<div class="sm-header">' +
-        '<h2 class="sm-title">Архів</h2>' +
-        '<button class="sm-x" id="smX">&times;</button>' +
-      '</div>' +
-      '<div class="sm-tabs">' +
-        '<button class="sm-tab active" data-tab="stats">Статистика</button>' +
-        '<button class="sm-tab" data-tab="countries">Країни</button>' +
-        '<button class="sm-tab" data-tab="media">Медіа</button>' +
-      '</div>' +
-      '<div class="sm-body">' +
-        '<div class="sm-panel active" id="smPanelStats"></div>' +
-        '<div class="sm-panel" id="smPanelCountries"></div>' +
-        '<div class="sm-panel" id="smPanelMedia"></div>' +
-      '</div>' +
-    '</div>';
-
-  // Tabs
-  overlay.querySelectorAll(".sm-tab").forEach(function (t) {
-    t.addEventListener("click", function () {
-      var id = t.dataset.tab;
-
-      // Медіа під кодом — раз за сесію
-      if (id === "media" && !_isMediaUnlocked()) {
-        _askMediaPass(overlay, function () {
-          _rememberMediaUnlock();
-          _activateTab(overlay, t, id);
-        });
-        return;
-      }
-      _activateTab(overlay, t, id);
-    });
-  });
-
-  overlay.querySelector("#smX").addEventListener("click", _removeExisting);
-  _keyHandler = function (e) { if (e.key === "Escape") _removeExisting(); };
-  document.addEventListener("keydown", _keyHandler);
-
-  document.querySelectorAll("body > :not(script):not(style)").forEach(function (el) {
-    if (el.id !== "smOverlay") el.style.pointerEvents = "none";
-  });
-
-  document.body.style.overflow = "hidden";
-  document.body.appendChild(overlay);
-  overlay.style.pointerEvents = "auto";
-  requestAnimationFrame(function () { overlay.classList.add("sm-visible"); });
-
-  // «Назад» на телефоні закриває Архів (і вікна в ньому), а не весь застосунок
-  if (!_popBound) { _popBound = true; window.addEventListener("popstate", _onArchivePop); }
-  try { history.pushState({ smArchive: 1 }, ""); _histPushed = true; } catch (e) { _histPushed = false; }
-
-  var mediaPanelEl = overlay.querySelector("#smPanelMedia");
-  _initMedia(mediaPanelEl);
-  _listenLogs(overlay.querySelector("#smPanelStats"));
-
-  // Зупиняємо медіа при перемиканні на вкладку Статистика
-  overlay.querySelectorAll(".sm-tab").forEach(function (t) {
-    t.addEventListener("click", function () {
-      if (t.dataset.tab !== "media" && mediaPanelEl._mediaCleanup) {
-        mediaPanelEl._mediaCleanup();
-      }
-    });
-  });
-}
-
-
-// ================================================================
-//  ВКЛАДКА «КРАЇНИ»
-// ================================================================
-function _renderCountries() {
-  var panel = document.getElementById("smPanelCountries");
-  if (!panel) return;
-  if (!panel._locBound) {
-    panel._locBound = true;
-    _bindLocBar(panel, function () {
-      _renderCountries();
-      var st = document.getElementById("smPanelStats");
-      if (st) _renderStats(st);
-    });
-  }
-
-  var total = _allLogs.length;
-  var abroad = _allLogs.filter(function (l) { return l.country_code && l.country_code !== HOME_CC; });
-
-  if (abroad.length === 0) {
-    panel.innerHTML = _locBarHtml() +
-      '<div class="sm-cn-empty">' +
-        '<div class="sm-cn-empty-icon">🌍</div>' +
-        '<div class="sm-cn-empty-title">Поки лише вдома</div>' +
-        '<div class="sm-cn-empty-text">Країну записам ставить «Де я зараз». Уже зроблений запис можна ' +
-        'виправити — натисни прапорець біля нього у «Статистиці». Всі ' + total + ' записів — домашні.</div>' +
-      '</div>';
+  if (_root) return; // уже відкрито
+  const user = getApps().length ? getAuth(getApp()).currentUser : null;
+  if (!user || (ADMIN_UID && user.uid !== ADMIN_UID)) {
+    await _ensureStyles();
+    _show404();
     return;
   }
-
-  // Групування по країнах
-  var byCc = {};
-  abroad.forEach(function (l) {
-    var cc = l.country_code;
-    if (!byCc[cc]) {
-      byCc[cc] = { cc: cc, name: l.country || cc, count: 0, first: l.timestamp, last: l.timestamp, cities: {} };
-    }
-    var g = byCc[cc];
-    g.count++;
-    if (l.timestamp < g.first) g.first = l.timestamp;
-    if (l.timestamp > g.last) g.last = l.timestamp;
-    if (l.city) g.cities[l.city] = (g.cities[l.city] || 0) + 1;
-  });
-
-  var list = Object.keys(byCc).map(function (k) { return byCc[k]; })
-    .sort(function (a, b) { return b.count - a.count; });
-
-  var maxCount = list[0].count;
-  var homeCount = total - abroad.length;
-  var pctAbroad = total ? Math.round((abroad.length / total) * 100) : 0;
-
-  var head =
-    '<div class="sm-cn-head">' +
-      '<div class="sm-cn-box"><span class="sm-cn-num">' + list.length + '</span><span class="sm-cn-lbl">країн</span></div>' +
-      '<div class="sm-cn-box"><span class="sm-cn-num">' + abroad.length + '</span><span class="sm-cn-lbl">за кордоном</span></div>' +
-      '<div class="sm-cn-box"><span class="sm-cn-num">' + pctAbroad + '%</span><span class="sm-cn-lbl">від усіх</span></div>' +
-    '</div>' +
-    '<div class="sm-cn-home">' + _flag(HOME_CC) + ' Україна — ' + homeCount + ' записів</div>';
-
-  var rows = list.map(function (g) {
-    var pct = Math.round((g.count / maxCount) * 100);
-    var share = total ? Math.round((g.count / total) * 100) : 0;
-    var cityNames = Object.keys(g.cities)
-      .sort(function (a, b) { return g.cities[b] - g.cities[a]; })
-      .slice(0, 3).join(", ");
-    return '<div class="sm-cn-row">' +
-      '<div class="sm-cn-row-top">' +
-        '<span class="sm-cn-flag">' + _flag(g.cc) + '</span>' +
-        '<span class="sm-cn-name">' + _esc(g.name) + '</span>' +
-        '<span class="sm-cn-count">' + g.count + ' зап.</span>' +
-      '</div>' +
-      '<div class="sm-cn-bar"><div class="sm-cn-fill" style="width:' + pct + '%"></div></div>' +
-      '<div class="sm-cn-meta">' +
-        _fmtShort(g.first) + (g.last !== g.first ? " — " + _fmtShort(g.last) : "") +
-        ' · ' + share + '% від усіх' +
-        (cityNames ? ' · ' + _esc(cityNames) : "") +
-      '</div>' +
-    '</div>';
-  }).join("");
-
-  panel.innerHTML = _locBarHtml() + head + '<div class="sm-cn-list">' + rows + '</div>';
+  await _ensureStyles();
+  _open(user);
 }
 
-function _fmtShort(ts) {
-  var d = new Date(ts);
-  return String(d.getDate()).padStart(2, "0") + "." +
-         String(d.getMonth() + 1).padStart(2, "0") + "." +
-         String(d.getFullYear()).slice(2);
+// Стилі — окремим файлом поруч із модулем; чекаємо, щоб вікно не блимнуло без них
+function _ensureStyles() {
+  if (document.getElementById("smStyles")) return Promise.resolve();
+  return new Promise((resolve) => {
+    const link = document.createElement("link");
+    link.id = "smStyles";
+    link.rel = "stylesheet";
+    link.href = new URL("./secret.css", import.meta.url).href;
+    link.onload = () => resolve();
+    link.onerror = () => resolve();
+    document.head.appendChild(link);
+    setTimeout(resolve, 2500);
+  });
 }
 
 // ================================================================
-//  МІСЦЕ ЗАПИСУ — вручну
+//  ДОПОМІЖНЕ
+// ================================================================
+const _pad = (n) => String(n).padStart(2, "0");
+
+function _esc(s) {
+  return s == null ? "" : String(s)
+    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+function _plural(n, one, few, many) {
+  const a = Math.abs(n) % 100;
+  const b = a % 10;
+  if (a > 10 && a < 20) return many;
+  if (b === 1) return one;
+  if (b >= 2 && b <= 4) return few;
+  return many;
+}
+const _pluralLogs = (n) => _plural(n, "запис", "записи", "записів");
+const _pluralDays = (n) => _plural(n, "день", "дні", "днів");
+
+const MONTHS = ["Січень", "Лютий", "Березень", "Квітень", "Травень", "Червень", "Липень", "Серпень", "Вересень", "Жовтень", "Листопад", "Грудень"];
+const MONTHS_GEN = ["січня", "лютого", "березня", "квітня", "травня", "червня", "липня", "серпня", "вересня", "жовтня", "листопада", "грудня"];
+const MONTHS_SHORT = ["січ", "лют", "бер", "кві", "тра", "чер", "лип", "сер", "вер", "жов", "лис", "гру"];
+const WD = ["нд", "пн", "вт", "ср", "чт", "пт", "сб"];
+
+const _dayStart = (ts) => { const d = new Date(ts); d.setHours(0, 0, 0, 0); return d.getTime(); };
+const _dayKey = (ts) => { const d = new Date(ts); return d.getFullYear() + "-" + _pad(d.getMonth() + 1) + "-" + _pad(d.getDate()); };
+const _keyDate = (key) => { const [y, m, d] = key.split("-").map(Number); return new Date(y, m - 1, d); };
+const _time = (ts) => { const d = new Date(ts); return _pad(d.getHours()) + ":" + _pad(d.getMinutes()); };
+const _dateShort = (ts) => { const d = new Date(ts); return _pad(d.getDate()) + "." + _pad(d.getMonth() + 1) + "." + d.getFullYear(); };
+const _dateTime = (ts) => _dateShort(ts) + ", " + _time(ts);
+const _dateLong = (d) => d.getDate() + " " + MONTHS_GEN[d.getMonth()] + (d.getFullYear() !== new Date().getFullYear() ? " " + d.getFullYear() : "");
+
+// Значення для <input type="datetime-local">
+const _localInput = (ts) => { const d = new Date(ts); return d.getFullYear() + "-" + _pad(d.getMonth() + 1) + "-" + _pad(d.getDate()) + "T" + _time(ts); };
+
+// Зараз, округлено вниз до 10 хвилин (як раніше кнопка «Зараз»)
+const _nowRounded = () => { const d = new Date(); d.setMinutes(d.getMinutes() - (d.getMinutes() % 10), 0, 0); return d.getTime(); };
+
+// Число для показу: «0,23», мінус — справжній
+const _num2 = (v) => v.toLocaleString("uk-UA", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace("-", "−");
+
+function _toast(msg, kind) {
+  if (window.showToast) window.showToast(msg, kind);
+  else console.log(msg);
+}
+
+// Запис у базу без очікування сервера понад 2,5 с: без мережі запис уже
+// лежить у кеші телефона й піде сам, щойно з'явиться зв'язок.
+function _fastWrite(promise) {
+  return Promise.race([
+    promise.then(() => "ok"),
+    new Promise((r) => setTimeout(() => r("slow"), 2500)),
+  ]).then((res) => {
+    if (res === "slow") promise.catch((e) => _toast("Помилка синхронізації: " + (e.code || e.message), "err"));
+    return res;
+  });
+}
+
+// ================================================================
+//  ЗАПИСИ Й КОЕФІЦІЄНТИ
+// ================================================================
+// «+» — нове поле is_hardcore або старий формат: «+» у нотатці
+const _isHC = (l) => l.is_hardcore === true || (!!l.note && l.note.indexOf("+") !== -1);
+const _isS = (l) => l.is_s === true;
+const _noteText = (l) => (l.note ? String(l.note).replace(/^\+\s*/, "") : "");
+const _normal = () => _logs.filter((l) => !_isS(l)); // без S — у всіх формулах і теплокарті
+
+// Одна формула для екрана, панелі «i» і тексту для ШІ. Більше — краще.
+//   S     — календарних днів від останнього запису без «+» і S
+//   D     — дні без жодного запису (з «+» теж) за останні D_total днів, D_total ≤ 252
+//   R₇    — записів без «+» за 7 днів
+//   S_avg — середній проміжок між записами без «+», днів
+//   K_ns  = (D/D_total)² · √S · 10 − R₇ · 15
+//   R_dop = ln(S + 1) · (D/D_total) / 1,5 − R₇ / (S_avg + 1) · 10
+// Раніше обидва множились на −1 (довший стрік давав червоне від'ємне), R_dop у підказці
+// й у тексті для ШІ рахувався іншими формулами, а D рахував дні з записами за весь час,
+// а не за вікно 252 дні — з довшою історією D падав до нуля.
+function _metrics(now = Date.now()) {
+  const normal = _normal();
+  const counted = normal.filter((l) => !_isHC(l));
+
+  let S = 0;
+  let lastTs = null;
+  if (counted.length) {
+    lastTs = Math.max(...counted.map((l) => l.timestamp));
+    S = Math.max(0, Math.round((_dayStart(now) - _dayStart(lastTs)) / DAY));
+  } else if (_logs.length) {
+    S = HEAT_WEEKS * 7; // записи є, але всі з «+» чи S — як і раніше, максимум вікна
+  }
+
+  let D_total = 1;
+  let D_clean = 0;
+  if (normal.length) {
+    const firstTs = Math.min(...normal.map((l) => l.timestamp));
+    D_total = Math.min(HEAT_WEEKS * 7, Math.ceil((now - firstTs) / DAY) + 1);
+    const from = _dayStart(now) - (D_total - 1) * DAY;
+    const days = new Set(normal.filter((l) => l.timestamp >= from).map((l) => _dayKey(l.timestamp)));
+    D_clean = Math.max(0, D_total - days.size);
+  }
+  const D_ratio = D_total > 0 ? D_clean / D_total : 0;
+
+  const R7 = counted.filter((l) => l.timestamp >= now - 7 * DAY).length;
+
+  const asc = counted.map((l) => l.timestamp).sort((a, b) => a - b);
+  const gaps = [];
+  for (let i = 1; i < asc.length; i++) {
+    const g = Math.floor((asc[i] - asc[i - 1]) / DAY);
+    if (g > 0) gaps.push(g);
+  }
+  const S_avg = gaps.length ? gaps.reduce((a, b) => a + b, 0) / gaps.length : S;
+
+  const round2 = (v) => Math.round(v * 100) / 100;
+  const K_ns = round2(D_ratio * D_ratio * Math.sqrt(S) * 10 - R7 * 15);
+  const R_dop = round2(Math.log(S + 1) * (D_ratio / 1.5) - (R7 / (S_avg + 1)) * 10);
+  return { S, lastTs, D_total, D_clean, D_ratio, R7, S_avg, K_ns, R_dop };
+}
+
+const _signClass = (v) => (v > 0 ? "text-up" : v < 0 ? "text-down" : "");
+
+// ================================================================
+//  КРАЇНА ЗАПИСУ
 //  Раніше країну визначав ipapi.co за IP. З українською SIM у роумінгу
 //  інтернет іде через Україну, тож закордон записувався як дім (а Brave
-//  ще й блокує цей сервіс). Тепер «Де я зараз» ставиш сам — пам'ятається
-//  на телефоні; часовий пояс телефона лише підказує, якщо забув перемкнути.
-//  Країна зберігається ЛИШЕ для закордонних записів (як і раніше):
-//  домашні = всього мінус закордонні.
+//  ще й блокує цей сервіс). «Де я зараз» ставиш сам — пам'ятається на телефоні;
+//  часовий пояс телефона лише підказує, якщо забув перемкнути.
+//  Країна зберігається ЛИШЕ для закордонних записів: домашні = всього мінус закордонні.
 // ================================================================
-var HOME_CC = "UA";
-var LOC_KEY = "smLoc";
-var LOC_HINT_OFF_KEY = "smLocHintOff";
+const HOME_CC = "UA";
+const LOC_KEY = "smLoc";
+const LOC_HINT_OFF_KEY = "smLocHintOff";
 
-var COUNTRY_LIST = [
+const COUNTRY_LIST = [
   ["UA", "Україна"], ["PL", "Польща"], ["DE", "Німеччина"], ["CZ", "Чехія"], ["SK", "Словаччина"],
   ["HU", "Угорщина"], ["RO", "Румунія"], ["MD", "Молдова"], ["AT", "Австрія"], ["CH", "Швейцарія"],
   ["NL", "Нідерланди"], ["BE", "Бельгія"], ["LU", "Люксембург"], ["FR", "Франція"], ["IT", "Італія"],
@@ -351,8 +247,8 @@ var COUNTRY_LIST = [
   ["AR", "Аргентина"], ["ZA", "ПАР"],
 ];
 
-// Часовий пояс телефона -> країна (лише для підказки; мережа не потрібна)
-var TZ_CC = {
+// Часовий пояс телефона → країна (лише для підказки; мережа не потрібна)
+const TZ_CC = {
   "Europe/Kyiv": "UA", "Europe/Kiev": "UA", "Europe/Uzhgorod": "UA", "Europe/Zaporozhye": "UA", "Europe/Simferopol": "UA",
   "Europe/Warsaw": "PL", "Europe/Berlin": "DE", "Europe/Busingen": "DE", "Europe/Prague": "CZ", "Europe/Bratislava": "SK",
   "Europe/Budapest": "HU", "Europe/Bucharest": "RO", "Europe/Chisinau": "MD", "Europe/Vienna": "AT", "Europe/Zurich": "CH",
@@ -369,209 +265,51 @@ var TZ_CC = {
 };
 
 function _countryName(cc) {
-  for (var i = 0; i < COUNTRY_LIST.length; i++) if (COUNTRY_LIST[i][0] === cc) return COUNTRY_LIST[i][1];
-  return cc;
+  const c = COUNTRY_LIST.find((x) => x[0] === cc);
+  return c ? c[1] : cc;
 }
-
-function _homeLoc() { return { cc: HOME_CC, name: _countryName(HOME_CC), city: "" }; }
+const _homeLoc = () => ({ cc: HOME_CC, name: _countryName(HOME_CC), city: "" });
 
 function _normLoc(v) {
   if (!v || !/^[A-Z]{2}$/.test(String(v.cc || ""))) return _homeLoc();
   return { cc: v.cc, name: String(v.name || _countryName(v.cc)).slice(0, 60), city: String(v.city || "").slice(0, 60) };
 }
-
 function _getLoc() {
   try { return _normLoc(JSON.parse(localStorage.getItem(LOC_KEY) || "null")); } catch (e) { return _homeLoc(); }
 }
-
 function _setLoc(loc) {
   try { localStorage.setItem(LOC_KEY, JSON.stringify(_normLoc(loc))); } catch (e) { /* noop */ }
 }
-
 // Поля для запису: {} — вдома
 function _locFields(loc) {
   loc = _normLoc(loc);
   if (loc.cc === HOME_CC) return {};
   return { country: loc.name, country_code: loc.cc, city: loc.city || "" };
 }
-
 function _locOfLog(l) {
   if (!l || !l.country_code) return _homeLoc();
   return _normLoc({ cc: String(l.country_code).toUpperCase(), name: l.country, city: l.city });
 }
-
 function _locLabel(loc) {
   loc = _normLoc(loc);
   return _flag(loc.cc) + " " + loc.name + (loc.cc !== HOME_CC && loc.city ? " · " + loc.city : "");
 }
-
 function _tzName() {
   try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { return ""; }
 }
-
-// Підказка: часовий пояс телефона каже одне, «Де я зараз» — інше
+// Часовий пояс телефона каже одне, «Де я зараз» — інше
 function _locHint() {
-  var tz = _tzName();
-  var cc = TZ_CC[tz];
-  var loc = _getLoc();
+  const tz = _tzName();
+  const cc = TZ_CC[tz];
+  const loc = _getLoc();
   if (!cc || cc === loc.cc) return null;
-  var key = tz + "|" + loc.cc;
+  const key = tz + "|" + loc.cc;
   try { if (localStorage.getItem(LOC_HINT_OFF_KEY) === key) return null; } catch (e) { /* noop */ }
-  return { cc: cc, key: key };
+  return { cc, key };
 }
-
-// Блок «Де я зараз» (+ підказка) — у «Статистиці» та «Країнах»
-function _locBarHtml() {
-  var loc = _getLoc();
-  var abroad = loc.cc !== HOME_CC;
-  var hint = _locHint();
-  return '<div class="sm-loc-wrap">' +
-    (hint
-      ? '<div class="sm-loc-hint">Часовий пояс телефона — ' + _flag(hint.cc) + ' ' + _esc(_countryName(hint.cc)) + '. ' +
-          (hint.cc === HOME_CC ? 'Ти вже вдома?' : 'Ти зараз там?') +
-          '<span class="sm-loc-hint-btns">' +
-            '<button class="sm-loc-hint-yes" data-cc="' + hint.cc + '">Так</button>' +
-            '<button class="sm-loc-hint-no" data-key="' + _esc(hint.key) + '">Ні</button>' +
-          '</span>' +
-        '</div>'
-      : '') +
-    '<button class="sm-loc' + (abroad ? ' sm-loc-abroad' : '') + '" data-loc-current="1">' +
-      '<span class="sm-loc-flag">' + _flag(loc.cc) + '</span>' +
-      '<span class="sm-loc-text">' +
-        '<span class="sm-loc-lbl">Де я зараз</span>' +
-        '<span class="sm-loc-name">' + _esc(loc.name) + (abroad && loc.city ? ' · ' + _esc(loc.city) : '') +
-          (abroad ? '' : ' <span class="sm-loc-home">вдома</span>') + '</span>' +
-      '</span>' +
-      '<span class="sm-loc-edit">змінити</span>' +
-    '</button>' +
-  '</div>';
-}
-
-// Події блоку «Де я зараз» — делегування, переживає перемальовування
-function _bindLocBar(root, rerender) {
-  root.addEventListener("click", function (e) {
-    var cur = e.target.closest("[data-loc-current]");
-    if (cur) {
-      _openLocPicker({
-        title: "Де я зараз",
-        initial: _getLoc(),
-        onPick: function (loc) { _setLoc(loc); rerender(); },
-      });
-      return;
-    }
-    var yes = e.target.closest(".sm-loc-hint-yes");
-    if (yes) {
-      _setLoc({ cc: yes.dataset.cc, name: _countryName(yes.dataset.cc), city: "" });
-      rerender();
-      _showToast("Де я зараз: " + _locLabel(_getLoc()));
-      return;
-    }
-    var no = e.target.closest(".sm-loc-hint-no");
-    if (no) {
-      try { localStorage.setItem(LOC_HINT_OFF_KEY, no.dataset.key); } catch (err) { /* noop */ }
-      rerender();
-    }
-  });
-}
-
-// Вибір країни: опції { title, initial, onPick(loc) }
-function _openLocPicker(opts) {
-  var overlay = document.getElementById("smOverlay");
-  if (!overlay) return;
-  var old = overlay.querySelector("#smLocGate");
-  if (old) old.remove();
-
-  var sel = _normLoc(opts.initial);
-
-  // Нещодавні країни із записів — угорі списку
-  var recent = [];
-  _allLogs.forEach(function (l) {
-    var cc = l.country_code ? String(l.country_code).toUpperCase() : "";
-    if (cc && cc !== HOME_CC && recent.indexOf(cc) === -1 && recent.length < 5) recent.push(cc);
-  });
-  var cur = _getLoc().cc;
-  if (cur !== HOME_CC && recent.indexOf(cur) === -1) recent.unshift(cur);
-  var top = [HOME_CC].concat(recent);
-  var rest = COUNTRY_LIST.filter(function (c) { return top.indexOf(c[0]) === -1; })
-    .sort(function (a, b) { return a[1].localeCompare(b[1], "uk"); });
-
-  function btn(cc, name) {
-    return '<button class="sm-pick-c' + (cc === sel.cc ? ' sel' : '') + '" data-cc="' + cc + '" data-name="' + _esc(name) + '">' +
-      '<span class="sm-pick-flag">' + _flag(cc) + '</span><span>' + _esc(name) + '</span></button>';
-  }
-
-  var g = document.createElement("div");
-  g.id = "smLocGate";
-  g.className = "sm-pass-gate sm-pick-gate";
-  g.innerHTML =
-    '<div class="sm-pass-card sm-pick-card">' +
-      '<div class="sm-pass-title">' + _esc(opts.title || "Країна") + '</div>' +
-      '<input type="search" class="sm-input sm-pick-search" id="smPickSearch" placeholder="Пошук країни" autocomplete="off" />' +
-      '<div class="sm-pick-list" id="smPickList">' +
-        top.map(function (cc) { return btn(cc, _countryName(cc)); }).join("") +
-        '<div class="sm-pick-sep"></div>' +
-        rest.map(function (c) { return btn(c[0], c[1]); }).join("") +
-      '</div>' +
-      '<input type="text" class="sm-input sm-pick-city" id="smPickCity" maxlength="60" placeholder="Місто (необов\'язково)" autocomplete="off" />' +
-      '<div class="sm-pass-btns">' +
-        '<button class="sm-pass-cancel" id="smPickCancel">Скасувати</button>' +
-        '<button class="sm-pass-ok" id="smPickOk">Готово</button>' +
-      '</div>' +
-    '</div>';
-  overlay.appendChild(g);
-  requestAnimationFrame(function () { g.classList.add("sm-pass-show"); });
-
-  var city = g.querySelector("#smPickCity");
-  city.value = sel.cc !== HOME_CC ? sel.city : "";
-  function syncCity() { city.style.display = sel.cc === HOME_CC ? "none" : ""; }
-  syncCity();
-  var selBtn = g.querySelector(".sm-pick-c.sel");
-  if (selBtn) setTimeout(function () { selBtn.scrollIntoView({ block: "nearest" }); }, 30);
-
-  function close() {
-    g.classList.remove("sm-pass-show");
-    setTimeout(function () { g.remove(); }, 250);
-  }
-
-  g.querySelector("#smPickList").addEventListener("click", function (e) {
-    var b = e.target.closest(".sm-pick-c");
-    if (!b) return;
-    if (b.dataset.cc !== sel.cc) city.value = "";
-    sel = { cc: b.dataset.cc, name: b.dataset.name, city: "" };
-    g.querySelectorAll(".sm-pick-c").forEach(function (x) { x.classList.toggle("sel", x === b); });
-    syncCity();
-  });
-  g.querySelector("#smPickSearch").addEventListener("input", function (e) {
-    var q = e.target.value.trim().toLowerCase();
-    g.querySelectorAll(".sm-pick-c").forEach(function (x) {
-      x.style.display = !q || x.dataset.name.toLowerCase().indexOf(q) !== -1 || x.dataset.cc.toLowerCase() === q ? "" : "none";
-    });
-    g.querySelector(".sm-pick-sep").style.display = q ? "none" : "";
-  });
-  g.querySelector("#smPickCancel").addEventListener("click", close);
-  g.addEventListener("click", function (e) { if (e.target === g) close(); });
-  g.querySelector("#smPickOk").addEventListener("click", function () {
-    var loc = _normLoc({ cc: sel.cc, name: sel.name, city: sel.cc === HOME_CC ? "" : city.value.trim() });
-    close();
-    opts.onPick(loc);
-  });
-}
-
-// Запис у базу без очікування сервера понад 2,5 с: без мережі запис уже
-// лежить у кеші телефона й піде сам, щойно з'явиться зв'язок.
-function _fastWrite(promise) {
-  return Promise.race([
-    promise.then(function () { return "ok"; }),
-    new Promise(function (r) { setTimeout(function () { r("slow"); }, 2500); }),
-  ]).then(function (res) {
-    if (res === "slow") promise.catch(function (e) { _showToast("Помилка синхронізації: " + (e.code || e.message)); });
-    return res;
-  });
-}
-
-// ISO-код -> прапорець 🇵🇱
+// ISO-код → прапорець (дані, а не прикраса: так країну впізнати найшвидше)
 function _flag(cc) {
-  if (!cc || cc.length !== 2) return "🏳️";
+  if (!cc || cc.length !== 2) return "";
   return String.fromCodePoint(
     0x1f1e6 + cc.toUpperCase().charCodeAt(0) - 65,
     0x1f1e6 + cc.toUpperCase().charCodeAt(1) - 65
@@ -579,897 +317,1105 @@ function _flag(cc) {
 }
 
 // ================================================================
-//  MEDIA TAB
+//  ІКОНКИ (лінійні, як у бічному меню)
 // ================================================================
+const ICON = {
+  close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  chev: '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
+  info: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>',
+  check: '<svg class="opt-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  soundOff: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4z"/><path d="M22 9l-6 6M16 9l6 6"/></svg>',
+  soundOn: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5L6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg>',
+};
 
-// Перемикання вкладки
-function _activateTab(overlay, tabBtn, id) {
-  overlay.querySelectorAll(".sm-tab").forEach(function (x) { x.classList.remove("active"); });
-  overlay.querySelectorAll(".sm-panel").forEach(function (x) { x.classList.remove("active"); });
-  tabBtn.classList.add("active");
-  var panel = overlay.querySelector("#smPanel" + id.charAt(0).toUpperCase() + id.slice(1));
-  if (panel) panel.classList.add("active");
+// ================================================================
+//  КАРКАС
+// ================================================================
+const SHEET_HEAD = (id, title) =>
+  '<div class="sheet-handle"></div>' +
+  '<div class="sheet-head">' +
+    '<h3 class="sheet-title" id="' + id + 'Title">' + title + "</h3>" +
+    '<button type="button" class="icon-btn" data-sheet-close aria-label="Закрити">' + ICON.close + "</button>" +
+  "</div>";
+
+const SHELL =
+  '<div class="sm-top">' +
+    '<header class="sm-bar">' +
+      '<h2 class="sm-bar-title" id="smTitle">Архів</h2>' +
+      '<button type="button" class="icon-btn" data-sm-close aria-label="Закрити Архів">' + ICON.close + "</button>" +
+    "</header>" +
+    '<nav class="pills sm-tabs" role="tablist" aria-label="Розділи Архіву">' +
+      '<button type="button" class="pill active" role="tab" aria-selected="true" aria-controls="smOverview" data-tab="overview">Огляд</button>' +
+      '<button type="button" class="pill" role="tab" aria-selected="false" aria-controls="smCountries" data-tab="countries">Країни</button>' +
+      '<button type="button" class="pill" role="tab" aria-selected="false" aria-controls="smMedia" data-tab="media">Медіа</button>' +
+    "</nav>" +
+  "</div>" +
+  '<main class="sm-main">' +
+    '<section class="sm-panel" id="smOverview" role="tabpanel" aria-label="Огляд"></section>' +
+    '<section class="sm-panel" id="smCountries" role="tabpanel" aria-label="Країни" hidden></section>' +
+    '<section class="sm-panel" id="smMedia" role="tabpanel" aria-label="Медіа" hidden></section>' +
+  "</main>" +
+  '<div class="sm-foot" id="smFoot">' +
+    '<button type="button" class="btn btn-primary btn-block" data-add>Записати</button>' +
+  "</div>" +
+  '<div class="sm-scrim" id="smScrim"></div>' +
+
+  // Запис: новий і редагування
+  '<section class="sheet sheet-tall sm-sheet" id="smFormSheet" role="dialog" aria-modal="true" aria-labelledby="smFormSheetTitle" tabindex="-1" hidden>' +
+    SHEET_HEAD("smFormSheet", "Новий запис") +
+    '<div class="sheet-body sheet-form">' +
+      '<label for="smWhen">Час</label>' +
+      '<input type="datetime-local" id="smWhen" />' +
+      '<div class="form-label" id="smMarksLabel">Позначки</div>' +
+      '<div class="sm-marks" role="group" aria-labelledby="smMarksLabel">' +
+        '<button type="button" class="sm-mark" data-mark="plus" aria-pressed="false" aria-label="Позначка «+»">+</button>' +
+        '<button type="button" class="sm-mark sm-mark-s" data-mark="s" aria-pressed="false" aria-label="Позначка S">S</button>' +
+      "</div>" +
+      '<label for="smNote">Нотатка</label>' +
+      '<input type="text" id="smNote" maxlength="200" placeholder="Необов\'язково" autocomplete="off" enterkeyhint="done" />' +
+      '<div class="form-label">Країна</div>' +
+      '<div id="smFormTz"></div>' +
+      '<button type="button" class="sm-loc-row" id="smFormLoc"></button>' +
+    "</div>" +
+    '<div class="sheet-foot">' +
+      '<button type="button" class="btn btn-primary btn-block" id="smFormSave">Записати</button>' +
+    "</div>" +
+  "</section>" +
+
+  // Деталі запису
+  '<section class="sheet sm-sheet" id="smLogSheet" role="dialog" aria-modal="true" aria-labelledby="smLogSheetTitle" tabindex="-1" hidden>' +
+    SHEET_HEAD("smLogSheet", "Запис") +
+    '<div class="sheet-body" id="smLogBody"></div>' +
+    '<div class="sheet-foot sheet-actions-2">' +
+      '<button type="button" class="btn btn-danger" id="smLogDel">Видалити</button>' +
+      '<button type="button" class="btn btn-secondary" id="smLogEdit">Змінити</button>' +
+    "</div>" +
+  "</section>" +
+
+  // Вибір країни
+  '<section class="sheet sheet-tall sm-sheet" id="smPickSheet" role="dialog" aria-modal="true" aria-labelledby="smPickSheetTitle" tabindex="-1" hidden>' +
+    SHEET_HEAD("smPickSheet", "Країна") +
+    '<div class="sheet-body">' +
+      '<input type="search" id="smPickSearch" placeholder="Пошук країни" autocomplete="off" aria-label="Пошук країни" />' +
+      '<div class="opts sm-pick-list" id="smPickList" role="listbox" aria-label="Країни"></div>' +
+    "</div>" +
+    '<div class="sheet-foot">' +
+      '<input type="text" id="smPickCity" maxlength="60" placeholder="Місто (необов\'язково)" autocomplete="off" aria-label="Місто" />' +
+      '<button type="button" class="btn btn-primary btn-block" id="smPickOk">Готово</button>' +
+    "</div>" +
+  "</section>" +
+
+  // Як рахуються коефіцієнти
+  '<section class="sheet sm-sheet" id="smInfoSheet" role="dialog" aria-modal="true" aria-labelledby="smInfoSheetTitle" tabindex="-1" hidden>' +
+    SHEET_HEAD("smInfoSheet", "Як рахуються коефіцієнти") +
+    '<div class="sheet-body" id="smInfoBody"></div>' +
+  "</section>" +
+
+  // Код до медіа
+  '<section class="sheet sm-sheet" id="smCodeSheet" role="dialog" aria-modal="true" aria-labelledby="smCodeSheetTitle" tabindex="-1" hidden>' +
+    SHEET_HEAD("smCodeSheet", "Код до медіа") +
+    '<div class="sheet-body">' +
+      '<input type="password" id="smCode" class="sm-code" inputmode="numeric" autocomplete="off" maxlength="12" aria-label="Код" aria-describedby="smCodeErr" />' +
+      '<p class="sm-code-err" id="smCodeErr" role="alert"></p>' +
+    "</div>" +
+    '<div class="sheet-foot">' +
+      '<button type="button" class="btn btn-primary btn-block" id="smCodeOk">Відкрити</button>' +
+    "</div>" +
+  "</section>";
+
+function _open(user) {
+  _removeNow();
+  _db = getFirestore(getApp());
+  _uid = user.uid;
+  _logs = [];
+  _loaded = false;
+  _loadError = false;
+  _tab = "overview";
+  _shown = PAGE;
+  _hmSel = "";
+  _opener = document.activeElement;
+
+  const root = document.createElement("div");
+  root.id = "smOverlay";
+  root.className = "sm";
+  root.setAttribute("role", "dialog");
+  root.setAttribute("aria-modal", "true");
+  root.setAttribute("aria-labelledby", "smTitle");
+  root.tabIndex = -1;
+  root.innerHTML = SHELL;
+  document.body.appendChild(root);
+  _root = root;
+  document.body.classList.add("sm-open");
+
+  _bind();
+  _renderOverview();
+  _renderCountries();
+
+  requestAnimationFrame(() => root.classList.add("show"));
+  root.focus({ preventScroll: true });
+  document.addEventListener("keydown", _onKey, true);
+
+  // «Назад» на телефоні закриває Архів (і панелі в ньому), а не весь застосунок
+  if (!_popBound) { _popBound = true; window.addEventListener("popstate", _onPop); }
+  try { history.pushState({ smArchive: 1 }, ""); _histPushed = true; } catch (e) { _histPushed = false; }
+
+  _listen();
 }
 
-// Пароль на вкладку «Медіа»
-function _askMediaPass(overlay, onOk) {
-  var old = overlay.querySelector("#smPassGate");
-  if (old) old.remove();
-
-  var g = document.createElement("div");
-  g.id = "smPassGate";
-  g.className = "sm-pass-gate";
-  g.innerHTML =
-    '<div class="sm-pass-card">' +
-      '<div class="sm-pass-title">Введи код</div>' +
-      '<input type="password" id="smPassInput" class="sm-pass-input" inputmode="numeric" ' +
-        'autocomplete="off" maxlength="12" placeholder="••••" />' +
-      '<div class="sm-pass-err" id="smPassErr"></div>' +
-      '<div class="sm-pass-btns">' +
-        '<button class="sm-pass-cancel" id="smPassCancel">Скасувати</button>' +
-        '<button class="sm-pass-ok" id="smPassOk">Далі</button>' +
-      '</div>' +
-    '</div>';
-  overlay.appendChild(g);
-  requestAnimationFrame(function () { g.classList.add("sm-pass-show"); });
-
-  var input = g.querySelector("#smPassInput");
-  var err = g.querySelector("#smPassErr");
-  setTimeout(function () { input.focus(); }, 120);
-
-  function close() {
-    g.classList.remove("sm-pass-show");
-    setTimeout(function () { g.remove(); }, 250);
-  }
-  function submit() {
-    if (input.value.trim() === MEDIA_PASS) {
-      close();
-      onOk();
-    } else {
-      err.textContent = "Невірний код";
-      input.value = "";
-      g.querySelector(".sm-pass-card").classList.remove("sm-shake");
-      void g.querySelector(".sm-pass-card").offsetWidth; // restart animation
-      g.querySelector(".sm-pass-card").classList.add("sm-shake");
-      input.focus();
+function _listen() {
+  const q = query(collection(_db, "private_logs"), orderBy("timestamp", "desc"), limit(500));
+  _unsub = onSnapshot(q, (snap) => {
+    _logs = snap.docs
+      .map((d) => Object.assign({ id: d.id }, d.data()))
+      .filter((l) => l.userId === _uid);
+    _loaded = true;
+    _loadError = false;
+    _renderOverview();
+    _renderCountries();
+    // Відкритий запис видалили (тут чи з іншого пристрою) — панель деталей закриваємо
+    if (_logId && _topSheet() && _topSheet().id === "smLogSheet") {
+      if (!_logs.some((l) => l.id === _logId)) _closeSheet();
+      else _fillLogSheet();
     }
-  }
-
-  g.querySelector("#smPassOk").addEventListener("click", submit);
-  g.querySelector("#smPassCancel").addEventListener("click", close);
-  input.addEventListener("keydown", function (e) {
-    if (e.key === "Enter") { e.preventDefault(); submit(); }
+  }, () => {
+    _loaded = true;
+    _loadError = true;
+    _renderOverview();
+    _renderCountries();
   });
-  g.addEventListener("click", function (e) { if (e.target === g) close(); });
 }
 
-function _initMedia(container) {
-  var total = MEDIA_FILES.length;
-  var current = 0;
-  var tx0 = 0, dragging = false, dx = 0;
-  var globalMuted = true;          // Звук вимкнений за замовчуванням
-  var inactivityTimer = null;
-  var INACTIVITY_LIMIT = 34000;    // 34 секунди
+// ================================================================
+//  ПОДІЇ
+// ================================================================
+function _bind() {
+  const root = _root;
 
-  // ---- Визначення типу файлу ----
-  function isVideo(url) {
-    return /\.(mp4|webm|mov|m4v)(\?.*)?$/i.test(url);
-  }
-
-  // ---- Рендер слайдів ----
-  // Відео рендеруються без src — завантажуються лише при переході
-  function makeFrame(url, active) {
-    var cls = "sm-frame" + (active ? " active" : "");
-    if (isVideo(url)) {
-      return '<div class="' + cls + '" data-src="' + url + '" data-type="video">' +
-        '<div class="sm-spinner"></div>' +
-        '<video class="sm-img" loop muted playsinline preload="none" ' +
-          'oncanplay="this.parentNode.classList.add(\'loaded\')" ' +
-          'onerror="this.parentNode.classList.add(\'error\')">' +
-        '</video>' +
-      '</div>';
+  root.addEventListener("click", (e) => {
+    const t = e.target;
+    if (t.closest("[data-sm-close]")) { _close(); return; }
+    if (t.closest("[data-sheet-close]")) { _closeSheet(); return; }
+    const tab = t.closest("[data-tab]");
+    if (tab) { _setTab(tab.dataset.tab); return; }
+    if (t.closest("[data-add]")) { _openForm(null); return; }
+    const row = t.closest("[data-log]");
+    if (row) { _openLog(row.dataset.log); return; }
+    if (t.closest("[data-more]")) { _shown += PAGE; _renderOverview(); return; }
+    if (t.closest("[data-ai]")) { _copyAi(); return; }
+    if (t.closest("[data-info]")) { _openInfo(); return; }
+    const hm = t.closest(".sm-hm");
+    if (hm) { _pickDay(hm, e); return; }
+    if (t.closest("[data-loc-current]")) {
+      _openPicker("Де я зараз", _getLoc(), (loc) => {
+        _setLoc(loc);
+        _renderCountries();
+        _toast("Де я зараз: " + _locLabel(loc));
+      });
+      return;
     }
-    return '<div class="' + cls + '" data-type="image">' +
-      '<div class="sm-spinner"></div>' +
-      '<img src="' + url + '" alt="" class="sm-img" draggable="false" ' +
-        'onload="this.parentNode.classList.add(\'loaded\')" ' +
-        'onerror="this.parentNode.classList.add(\'error\')" />' +
-    '</div>';
-  }
+    const yes = t.closest("[data-tz-yes]");
+    if (yes) {
+      const loc = { cc: yes.dataset.tzYes, name: _countryName(yes.dataset.tzYes), city: "" };
+      _setLoc(loc);
+      if (_form && !_form.id) _form.loc = _normLoc(loc);
+      _renderCountries();
+      _fillFormLoc();
+      _toast("Де я зараз: " + _locLabel(loc));
+      return;
+    }
+    const no = t.closest("[data-tz-no]");
+    if (no) {
+      try { localStorage.setItem(LOC_HINT_OFF_KEY, no.dataset.tzNo); } catch (err) { /* noop */ }
+      _renderCountries();
+      _fillFormLoc();
+    }
+  });
 
-  // SVG динаміка
-  var SOUND_ON_SVG =
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
-    '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>' +
-    '<path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>' +
-    '<path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>' +
-    '</svg>';
-  var SOUND_OFF_SVG =
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
-    '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>' +
-    '<line x1="23" y1="9" x2="17" y2="15"/>' +
-    '<line x1="17" y1="9" x2="23" y2="15"/>' +
-    '</svg>';
-
-  container.innerHTML =
-    '<div class="sm-track" id="smTrack">' +
-      MEDIA_FILES.map(function (u, i) { return makeFrame(u, i === 0); }).join("") +
-    '</div>' +
-    '<div class="sm-media-footer">' +
-      '<div class="sm-dots" id="smDots">' +
-        MEDIA_FILES.map(function (_, i) {
-          return '<span class="sm-dot ' + (i === 0 ? "active" : "") + '" data-i="' + i + '"></span>';
-        }).join("") +
-      '</div>' +
-      '<button class="sm-sound-btn" id="smSoundBtn" style="display:none" aria-label="Звук">' +
-        SOUND_OFF_SVG +
-      '</button>' +
-    '</div>';
-
-  var track = container.querySelector("#smTrack");
-  var frames = Array.prototype.slice.call(container.querySelectorAll(".sm-frame"));
-  var dots = container.querySelectorAll(".sm-dot");
-  var soundBtn = container.querySelector("#smSoundBtn");
-
-  // ---- Lazy load відео ----
-  function loadVideo(frame) {
-    var video = frame.querySelector("video");
-    if (!video || video.src) return; // вже завантажено
-    var src = frame.dataset.src;
-    if (src) video.src = src;
-  }
-
-  // ---- Застосувати muted до всіх відео ----
-  function applyMute(muted) {
-    frames.forEach(function (f) {
-      var v = f.querySelector("video");
-      if (v) v.muted = muted;
+  // Позначки «+» і S — перемикачі
+  root.querySelectorAll(".sm-mark").forEach((b) => {
+    b.addEventListener("click", () => b.setAttribute("aria-pressed", String(b.getAttribute("aria-pressed") !== "true")));
+  });
+  root.querySelector("#smFormLoc").addEventListener("click", () => {
+    if (!_form) return;
+    _openPicker("Країна запису", _form.loc, (loc) => {
+      _form.loc = loc;
+      _fillFormLoc();
     });
-    soundBtn.innerHTML = muted ? SOUND_OFF_SVG : SOUND_ON_SVG;
-    soundBtn.classList.toggle("sm-sound-on", !muted);
+  });
+  root.querySelector("#smFormSave").addEventListener("click", _saveForm);
+  root.querySelector("#smNote").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); _saveForm(); }
+  });
+
+  root.querySelector("#smLogEdit").addEventListener("click", () => {
+    const id = _logId;
+    _closeSheet();
+    _openForm(id);
+  });
+  root.querySelector("#smLogDel").addEventListener("click", _deleteLog);
+
+  // Вибір країни
+  root.querySelector("#smPickList").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-cc]");
+    if (!b || !_pick) return;
+    if (b.dataset.cc !== _pick.sel.cc) root.querySelector("#smPickCity").value = "";
+    _pick.sel = { cc: b.dataset.cc, name: b.dataset.name, city: "" };
+    root.querySelectorAll("#smPickList .opt").forEach((x) => {
+      const on = x === b;
+      x.classList.toggle("active", on);
+      x.setAttribute("aria-selected", String(on));
+    });
+    _syncPickCity();
+  });
+  root.querySelector("#smPickSearch").addEventListener("input", (e) => {
+    const q = e.target.value.trim().toLocaleLowerCase("uk-UA");
+    root.querySelectorAll("#smPickList .opt").forEach((x) => {
+      x.hidden = !!q && x.dataset.name.toLocaleLowerCase("uk-UA").indexOf(q) === -1 && x.dataset.cc.toLowerCase() !== q;
+    });
+    root.querySelectorAll("#smPickList .sm-pick-sep").forEach((x) => { x.hidden = !!q; });
+  });
+  root.querySelector("#smPickOk").addEventListener("click", () => {
+    if (!_pick) return;
+    const city = root.querySelector("#smPickCity").value.trim();
+    const loc = _normLoc({ cc: _pick.sel.cc, name: _pick.sel.name, city: _pick.sel.cc === HOME_CC ? "" : city });
+    const cb = _pick.onPick;
+    _pick = null;
+    _closeSheet();
+    cb(loc);
+  });
+
+  // Код до медіа
+  root.querySelector("#smCodeOk").addEventListener("click", _submitCode);
+  root.querySelector("#smCode").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); _submitCode(); }
+  });
+
+  root.querySelector("#smScrim").addEventListener("click", () => _closeSheet());
+
+  // Свайп униз за ручку чи заголовок — закрити панель
+  root.querySelectorAll(".sm-sheet").forEach((el) => {
+    let y0 = null;
+    let dy = 0;
+    el.querySelectorAll(".sheet-handle, .sheet-head").forEach((h) => {
+      h.addEventListener("touchstart", (e) => { y0 = e.touches[0].clientY; dy = 0; }, { passive: true });
+      h.addEventListener("touchmove", (e) => {
+        if (y0 === null) return;
+        dy = Math.max(0, e.touches[0].clientY - y0);
+        el.style.transform = dy ? "translateY(" + dy + "px)" : "";
+      }, { passive: true });
+      h.addEventListener("touchend", () => {
+        el.style.transform = "";
+        if (dy > 90 && _topSheet() === el) _closeSheet();
+        y0 = null;
+        dy = 0;
+      });
+    });
+  });
+}
+
+function _onKey(e) {
+  if (e.key !== "Escape" || !_root) return;
+  e.stopPropagation();
+  if (!_closeSheet()) _close();
+}
+
+function _setTab(id) {
+  if (id === _tab) return;
+  if (id === "media" && !_isMediaUnlocked()) {
+    _openCode();
+    return;
+  }
+  _showTab(id);
+}
+
+function _showTab(id) {
+  _tab = id;
+  _root.querySelectorAll(".sm-tabs [data-tab]").forEach((b) => {
+    const on = b.dataset.tab === id;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-selected", String(on));
+  });
+  _root.querySelector("#smOverview").hidden = id !== "overview";
+  _root.querySelector("#smCountries").hidden = id !== "countries";
+  _root.querySelector("#smMedia").hidden = id !== "media";
+  _root.querySelector("#smFoot").hidden = id === "media";
+  if (id === "media") _initMedia();
+  else if (_media) _media.stop();
+  _root.scrollTop = 0;
+}
+
+// ================================================================
+//  ПАНЕЛІ (стек: вибір країни відкривається над панеллю запису)
+// ================================================================
+const _topSheet = () => _sheets[_sheets.length - 1] || null;
+
+function _openSheet(id) {
+  const el = _root.querySelector("#" + id);
+  if (!el || _sheets.includes(el)) return;
+  _sheets.push(el);
+  const z = 20 + _sheets.length * 2;
+  el.style.zIndex = String(z);
+  const scrim = _root.querySelector("#smScrim");
+  scrim.style.zIndex = String(z - 1);
+  scrim.classList.add("show");
+  el.hidden = false;
+  const body = el.querySelector(".sheet-body");
+  if (body) body.scrollTop = 0;
+  requestAnimationFrame(() => el.classList.add("open"));
+  el.focus({ preventScroll: true });
+}
+
+// false — відкритих панелей немає
+function _closeSheet() {
+  const el = _sheets.pop();
+  if (!el) return false;
+  el.classList.remove("open");
+  setTimeout(() => { if (!_sheets.includes(el)) el.hidden = true; }, 230);
+  const scrim = _root.querySelector("#smScrim");
+  const top = _topSheet();
+  if (top) {
+    scrim.style.zIndex = String(parseInt(top.style.zIndex, 10) - 1);
+    top.focus({ preventScroll: true });
+  } else {
+    scrim.classList.remove("show");
+    _root.focus({ preventScroll: true });
+  }
+  if (el.id === "smFormSheet") _form = null;
+  if (el.id === "smLogSheet") { _logId = ""; _disarmDelete(); }
+  if (el.id === "smPickSheet") _pick = null;
+  return true;
+}
+
+// ================================================================
+//  ОГЛЯД
+// ================================================================
+function _renderOverview() {
+  const box = _root && _root.querySelector("#smOverview");
+  if (!box) return;
+  if (!_loaded) { box.innerHTML = '<div class="empty">Завантаження…</div>'; return; }
+  if (_loadError) {
+    box.innerHTML = '<div class="empty">Немає доступу до записів. Перевір правила Firestore для private_logs.</div>';
+    return;
   }
 
-  // ---- Скинути звук (вимкнути + кнопка) ----
-  function muteAll() {
-    globalMuted = true;
-    applyMute(true);
-  }
+  const normal = _normal();
+  const hcCount = normal.filter(_isHC).length;
+  const sCount = _logs.length - normal.length;
+  const m = _metrics();
 
-  // ---- Таймер бездіяльності ----
-  function resetInactivityTimer() {
-    clearTimeout(inactivityTimer);
-    inactivityTimer = setTimeout(function () {
-      muteAll();
-    }, INACTIVITY_LIMIT);
-  }
+  // Стрік
+  let sub = "записів ще немає";
+  if (m.lastTs) sub = "від " + _dateTime(m.lastTs);
+  else if (_logs.length) sub = "записів без «+» і S ще немає";
+  const hero =
+    '<section class="hero sm-hero">' +
+      '<div class="hero-label">Стрік</div>' +
+      '<div class="hero-value"><span class="tnum">' + m.S + '</span> <span class="sm-hero-unit">' + _pluralDays(m.S) + "</span></div>" +
+      '<div class="hero-sub tnum">' + _esc(sub) + "</div>" +
+    "</section>";
 
-  // ---- Перехід на слайд ----
-  function goTo(idx) {
-    if (idx < 0) idx = total - 1;
-    if (idx >= total) idx = 0;
+  const stat = (label, value) =>
+    '<div class="stat"><div class="stat-label">' + label + '</div><div class="stat-value tnum">' + value + "</div></div>";
+  const stats =
+    '<div class="card sm-stats' + (sCount ? "" : " sm-stats-2") + '">' +
+      stat("Усього", normal.length) +
+      stat("З «+»", hcCount) +
+      (sCount ? stat("S", sCount) : "") +
+    "</div>";
 
-    // Зупиняємо поточне відео і перемотуємо на початок
-    var prevVideo = frames[current].querySelector("video");
-    if (prevVideo) {
-      prevVideo.pause();
-      prevVideo.currentTime = 0;
+  box.innerHTML = hero + stats + _heatmapHtml(normal) + _coefHtml(m) + _journalHtml();
+}
+
+// --- Теплокарта: 36 тижнів, тиждень з понеділка, один колір різної насиченості ---
+function _heatmapHtml(normal) {
+  _byDay = {};
+  normal.forEach((l) => {
+    const k = _dayKey(l.timestamp);
+    (_byDay[k] = _byDay[k] || []).push(l);
+  });
+
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const dow = (today.getDay() + 6) % 7; // пн = 0
+  const start = new Date(today.getFullYear(), today.getMonth(), today.getDate() - dow - (HEAT_WEEKS - 1) * 7);
+
+  let cells = "";
+  let months = "";
+  for (let c = 0; c < HEAT_WEEKS; c++) {
+    for (let r = 0; r < 7; r++) {
+      const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + c * 7 + r);
+      // Місяць підписуємо над тижнем, де його перше число
+      if (d.getDate() === 1 && d <= today) {
+        months += '<span style="grid-column:' + (c + 1) + " / span " + Math.min(4, HEAT_WEEKS - c) + '">' + MONTHS_SHORT[d.getMonth()] + "</span>";
+      }
+      if (d > today) { cells += '<i class="sm-hm-c sm-hm-future"></i>'; continue; }
+      const key = _dayKey(d.getTime());
+      const n = (_byDay[key] || []).length;
+      const lvl = Math.min(n, 4);
+      cells += '<i class="sm-hm-c l' + lvl + (key === _hmSel ? " sel" : "") + '" data-d="' + key + '"></i>';
     }
+  }
+  const legend = [0, 1, 2, 3, 4].map((l) => '<i class="sm-hm-c l' + l + '"></i>').join("");
 
+  return '<section class="card sm-hm-card">' +
+    '<div class="sm-card-head">' +
+      '<h3 class="card-title">Активність</h3>' +
+      '<span class="sm-hm-legend" aria-hidden="true">0 ' + legend + " 4+</span>" +
+    "</div>" +
+    '<div class="sm-hm-months" aria-hidden="true">' + months + "</div>" +
+    '<div class="sm-hm" role="img" aria-label="Записи по днях за ' + HEAT_WEEKS + ' тижнів">' + cells + "</div>" +
+    '<p class="sm-hm-day" id="smHmDay" aria-live="polite">' + (_hmSel ? _esc(_hmDetail(_hmSel)) : "Натисни на день, щоб побачити записи") + "</p>" +
+  "</section>";
+}
+
+function _hmDetail(key) {
+  const d = _keyDate(key);
+  const label = WD[d.getDay()] + ", " + _dateLong(d);
+  const list = _byDay[key] || [];
+  if (!list.length) return label + " — без записів";
+  const hc = list.filter(_isHC).length;
+  const notes = list.map(_noteText).filter(Boolean);
+  return label + " — " + list.length + " " + _pluralLogs(list.length) +
+    (hc ? ", з «+» " + hc : "") +
+    (notes.length ? " · " + notes.join("; ") : "");
+}
+
+// Тап по теплокарті: клітинка за координатами, тож влучати в 7-піксельний квадрат не треба
+function _pickDay(grid, e) {
+  const r = grid.getBoundingClientRect();
+  if (!r.width || !r.height) return;
+  const col = Math.min(HEAT_WEEKS - 1, Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * HEAT_WEEKS)));
+  const row = Math.min(6, Math.max(0, Math.floor(((e.clientY - r.top) / r.height) * 7)));
+  const cell = grid.children[col * 7 + row];
+  if (!cell || !cell.dataset.d) return;
+  _hmSel = cell.dataset.d;
+  grid.querySelectorAll(".sel").forEach((x) => x.classList.remove("sel"));
+  cell.classList.add("sel");
+  const out = _root.querySelector("#smHmDay");
+  if (out) out.textContent = _hmDetail(_hmSel);
+}
+
+// --- Коефіцієнти ---
+function _coefHtml(m) {
+  const coef = (name, desc, v) =>
+    '<div class="sm-coef">' +
+      '<div class="sm-coef-name">' + name + "</div>" +
+      '<div class="sm-coef-val tnum ' + _signClass(v) + '">' + _num2(v) + "</div>" +
+      '<div class="sm-coef-desc">' + desc + "</div>" +
+    "</div>";
+  return '<section class="card sm-coef-card">' +
+    '<div class="sm-card-head">' +
+      '<h3 class="card-title">Коефіцієнти</h3>' +
+      '<button type="button" class="icon-btn icon-btn-sm" data-info aria-label="Як рахуються коефіцієнти">' + ICON.info + "</button>" +
+    "</div>" +
+    '<div class="sm-coefs">' +
+      coef("K<sub>ns</sub>", "Нейронна стабільність", m.K_ns) +
+      coef("R<sub>dop</sub>", "Дофамінова резистентність", m.R_dop) +
+    "</div>" +
+    '<button type="button" class="link-btn sm-ai" data-ai>Скопіювати дані для ШІ</button>' +
+  "</section>";
+}
+
+function _openInfo() {
+  const m = _metrics();
+  const row = (k, v) => "<div><dt>" + k + '</dt><dd class="tnum">' + v + "</dd></div>";
+  _root.querySelector("#smInfoBody").innerHTML =
+    '<dl class="ent-meta sm-info-vals">' +
+      row("S — днів від останнього запису без «+» і S", m.S) +
+      row("D — днів без жодного запису", m.D_clean + " з " + m.D_total) +
+      row("R₇ — записів без «+» за 7 днів", m.R7) +
+      row("S<sub>avg</sub> — середній проміжок, днів", _num2(m.S_avg)) +
+    "</dl>" +
+    '<div class="sm-formula">K<sub>ns</sub> = (D / D<sub>total</sub>)² · √S · 10 − R₇ · 15' +
+      ' = <b class="' + _signClass(m.K_ns) + '">' + _num2(m.K_ns) + "</b></div>" +
+    '<div class="sm-formula">R<sub>dop</sub> = ln(S + 1) · (D / D<sub>total</sub>) / 1,5 − R₇ / (S<sub>avg</sub> + 1) · 10' +
+      ' = <b class="' + _signClass(m.R_dop) + '">' + _num2(m.R_dop) + "</b></div>" +
+    '<p class="hint sm-info-note">Більше — краще. D рахується за останні ' + m.D_total + " " + _pluralDays(m.D_total) +
+      " (не більше 252); у D входять і записи з «+», у S, R₇ і S<sub>avg</sub> — ні. Записи S у розрахунок не входять.</p>";
+  _openSheet("smInfoSheet");
+}
+
+// Текст для ШІ — з тими самими числами, що на екрані
+function _copyAi() {
+  const m = _metrics();
+  const normal = _normal();
+  const hc = normal.filter(_isHC).length;
+  const sCount = _logs.length - normal.length;
+  const last10 = normal.slice(0, 10).map((l) => {
+    const d = new Date(l.timestamp);
+    return _pad(d.getDate()) + "." + _pad(d.getMonth() + 1) + " " + _time(l.timestamp) + (_isHC(l) ? " [+]" : "");
+  }).join("\n");
+  const f = (v) => _num2(v).replace("−", "-");
+
+  const text = "Дій як нейробіолог. Проаналізуй мої дані.\n" +
+    "Метрики: K_ns=" + f(m.K_ns) + ", R_dop=" + f(m.R_dop) + " (більше — краще), " +
+    "Всього записів " + normal.length + ", з них з обтяженням (+) " + hc +
+    (sCount ? ", окремих S-записів: " + sCount : "") + ".\n" +
+    "Як рахуються: S — днів від останнього запису без (+); D — днів без жодного запису з " + m.D_total +
+    " (тут " + m.D_clean + "); R7 — записів без (+) за 7 днів (" + m.R7 + "); S_avg — середній проміжок між записами без (+), днів (" + f(m.S_avg) + ").\n" +
+    "K_ns = (D/D_total)^2 · √S · 10 − R7 · 15; R_dop = ln(S+1) · (D/D_total)/1,5 − R7/(S_avg+1) · 10.\n" +
+    "Стрік (днів без зривів): " + m.S + "\n" +
+    "Останні 10 записів:\n" + (last10 || "—") + "\n\n" +
+    "Завдання: Дай коротку критичну, суху оцінку мого стану. Вкажи на слабкість, якщо динаміка негативна. Без дипломатії.";
+
+  const done = () => _toast("Скопійовано — встав у чат з ШІ");
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done).catch(() => _fallbackCopy(text, done));
+  } else {
+    _fallbackCopy(text, done);
+  }
+}
+
+function _fallbackCopy(text, done) {
+  const ta = document.createElement("textarea");
+  ta.value = text;
+  ta.setAttribute("readonly", "");
+  ta.style.cssText = "position:fixed;top:-9999px;left:-9999px;opacity:0";
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+  document.body.removeChild(ta);
+  if (ok) done();
+  else _toast("Не вдалось скопіювати", "err");
+}
+
+// --- Журнал по місяцях, як у Тренуваннях ---
+function _journalHtml() {
+  if (!_logs.length) {
+    return '<section class="sm-journal"><h3 class="section-title">Записи</h3>' +
+      '<div class="card empty">Записів ще немає. Перший — кнопкою «Записати» внизу.</div></section>';
+  }
+  const list = _logs.slice(0, _shown);
+  const months = new Map();
+  list.forEach((l) => {
+    const d = new Date(l.timestamp);
+    const key = d.getFullYear() + "-" + _pad(d.getMonth() + 1);
+    if (!months.has(key)) months.set(key, []);
+    const loc = _locOfLog(l);
+    const abroad = loc.cc !== HOME_CC;
+    const badges =
+      (_isS(l) ? '<span class="sm-badge sm-badge-s">S</span>' : "") +
+      (_isHC(l) ? '<span class="sm-badge sm-badge-plus">+</span>' : "");
+    const note = _noteText(l);
+    months.get(key).push(
+      '<button type="button" class="row sm-row" data-log="' + _esc(l.id) + '">' +
+        '<span class="row-day"><b>' + d.getDate() + "</b><small>" + WD[d.getDay()] + "</small></span>" +
+        '<span class="row-main">' +
+          '<span class="row-src"><span class="tnum">' + _time(l.timestamp) + "</span>" + badges + "</span>" +
+          (note ? '<span class="row-note">' + _esc(note) + "</span>" : "") +
+        "</span>" +
+        '<span class="row-amt">' + (abroad ? '<span class="sm-flag" title="' + _esc(loc.name) + '">' + _flag(loc.cc) + "</span>" : "") + "</span>" +
+      "</button>"
+    );
+  });
+
+  // Кількість у заголовку місяця — за весь місяць, а не лише показану частину
+  const perMonth = {};
+  _logs.forEach((l) => {
+    const d = new Date(l.timestamp);
+    const key = d.getFullYear() + "-" + _pad(d.getMonth() + 1);
+    perMonth[key] = (perMonth[key] || 0) + 1;
+  });
+
+  let html = "";
+  months.forEach((rows, key) => {
+    const [y, mo] = key.split("-").map(Number);
+    const title = MONTHS[mo - 1] + (y !== new Date().getFullYear() ? " " + y : "");
+    html += '<section class="month">' +
+      '<div class="month-head"><span class="month-name">' + title + '</span><span class="month-count">' +
+        perMonth[key] + " " + _pluralLogs(perMonth[key]) + "</span></div>" +
+      '<div class="month-rows">' + rows.join("") + "</div>" +
+    "</section>";
+  });
+  const rest = _logs.length - list.length;
+  const more = rest > 0
+    ? '<button type="button" class="btn btn-secondary btn-block load-more-btn" data-more>Показати ще ' + Math.min(rest, PAGE) + "</button>"
+    : "";
+  return '<section class="sm-journal"><h3 class="section-title">Записи</h3><div class="journal-list">' + html + "</div>" + more + "</section>";
+}
+
+// ================================================================
+//  ДЕТАЛІ ЗАПИСУ
+// ================================================================
+function _openLog(id) {
+  if (!_logs.some((l) => l.id === id)) return;
+  _logId = id;
+  _disarmDelete();
+  _fillLogSheet();
+  _openSheet("smLogSheet");
+}
+
+function _fillLogSheet() {
+  const l = _logs.find((x) => x.id === _logId);
+  if (!l) return;
+  const d = new Date(l.timestamp);
+  const marks = [_isHC(l) ? "+" : "", _isS(l) ? "S" : ""].filter(Boolean).join(", ") || "немає";
+  const loc = _locOfLog(l);
+  const rows = [
+    ["Дата", _esc(_dateLong(d) + ", " + WD[d.getDay()])],
+    ["Позначки", _esc(marks)],
+    _noteText(l) ? ["Нотатка", _esc(_noteText(l))] : null,
+    ["Країна", _esc(_locLabel(loc)) + (loc.cc === HOME_CC ? ' <span class="muted">вдома</span>' : "")],
+  ].filter(Boolean);
+  _root.querySelector("#smLogSheetTitle").textContent = "Запис";
+  _root.querySelector("#smLogBody").innerHTML =
+    '<div class="ent-val tnum">' + _time(l.timestamp) + "</div>" +
+    '<dl class="ent-meta">' + rows.map((r) => "<div><dt>" + r[0] + "</dt><dd>" + r[1] + "</dd></div>").join("") + "</dl>";
+}
+
+// Видалення — другим дотиком протягом 4 с, без системного вікна
+function _deleteLog() {
+  const btn = _root.querySelector("#smLogDel");
+  if (!_delArmed) {
+    btn.textContent = "Точно видалити?";
+    btn.classList.add("sm-armed");
+    _delArmed = setTimeout(_disarmDelete, 4000);
+    return;
+  }
+  const id = _logId;
+  _disarmDelete();
+  _closeSheet();
+  _fastWrite(deleteDoc(doc(_db, "private_logs", id)))
+    .then((res) => _toast("Видалено" + (res === "slow" ? " · офлайн, синхронізується пізніше" : "")))
+    .catch((e) => _toast("Помилка видалення: " + (e.code || e.message), "err"));
+}
+
+function _disarmDelete() {
+  clearTimeout(_delArmed);
+  _delArmed = 0;
+  const btn = _root && _root.querySelector("#smLogDel");
+  if (btn) {
+    btn.textContent = "Видалити";
+    btn.classList.remove("sm-armed");
+  }
+}
+
+// ================================================================
+//  ПАНЕЛЬ ЗАПИСУ (новий і редагування — одна форма замість «Зараз» і «Вручну»)
+// ================================================================
+function _openForm(id) {
+  const l = id ? _logs.find((x) => x.id === id) : null;
+  if (id && !l) return;
+  const ts0 = l ? l.timestamp : _nowRounded();
+  // when0/ts0: час не чіпали — при збереженні лишається точний час запису (з секундами)
+  _form = { id: l ? l.id : null, loc: l ? _locOfLog(l) : _getLoc(), when0: _localInput(ts0), ts0 };
+  const root = _root;
+  root.querySelector("#smFormSheetTitle").textContent = l ? "Зміна запису" : "Новий запис";
+  root.querySelector("#smFormSave").textContent = l ? "Зберегти" : "Записати";
+  root.querySelector("#smWhen").value = _form.when0;
+  root.querySelector("#smNote").value = l ? _noteText(l) : "";
+  root.querySelector('[data-mark="plus"]').setAttribute("aria-pressed", String(l ? _isHC(l) : false));
+  root.querySelector('[data-mark="s"]').setAttribute("aria-pressed", String(l ? _isS(l) : false));
+  _fillFormLoc();
+  _openSheet("smFormSheet");
+}
+
+function _fillFormLoc() {
+  if (!_root || !_form) return;
+  const loc = _normLoc(_form.loc);
+  _root.querySelector("#smFormLoc").innerHTML =
+    '<span class="sm-loc-flag">' + _flag(loc.cc) + "</span>" +
+    '<span class="sm-loc-name">' + _esc(loc.name) + (loc.cc !== HOME_CC && loc.city ? " · " + _esc(loc.city) : "") +
+      (loc.cc === HOME_CC ? ' <span class="muted">вдома</span>' : "") + "</span>" +
+    ICON.chev;
+  // Підказка з часовим поясом — лише для нового запису: при редагуванні країна вже відома
+  const hint = !_form.id ? _locHint() : null;
+  _root.querySelector("#smFormTz").innerHTML = hint ? _tzHintHtml(hint) : "";
+}
+
+function _tzHintHtml(hint) {
+  return '<div class="sm-tz">' +
+    '<span class="sm-tz-text">Часовий пояс телефона — ' + _flag(hint.cc) + " " + _esc(_countryName(hint.cc)) + ". " +
+      (hint.cc === HOME_CC ? "Ти вже вдома?" : "Ти зараз там?") + "</span>" +
+    '<span class="sm-tz-btns">' +
+      '<button type="button" class="btn btn-secondary sm-tz-btn" data-tz-yes="' + hint.cc + '">Так</button>' +
+      '<button type="button" class="btn btn-ghost sm-tz-btn" data-tz-no="' + _esc(hint.key) + '">Ні</button>' +
+    "</span>" +
+  "</div>";
+}
+
+async function _saveForm() {
+  if (!_form) return;
+  const root = _root;
+  const btn = root.querySelector("#smFormSave");
+  if (btn.disabled) return;
+  const when = root.querySelector("#smWhen").value;
+  const ts = when === _form.when0 ? _form.ts0 : (when ? new Date(when).getTime() : NaN);
+  if (!Number.isFinite(ts)) {
+    _toast("Вкажи дату й час", "err");
+    root.querySelector("#smWhen").focus();
+    return;
+  }
+  const plus = root.querySelector('[data-mark="plus"]').getAttribute("aria-pressed") === "true";
+  const isS = root.querySelector('[data-mark="s"]').getAttribute("aria-pressed") === "true";
+  const note = root.querySelector("#smNote").value.trim();
+  const loc = _normLoc(_form.loc);
+  const id = _form.id;
+
+  btn.disabled = true;
+  try {
+    let res;
+    if (id) {
+      const upd = { timestamp: ts, note, is_hardcore: plus, is_s: isS };
+      Object.assign(upd, loc.cc === HOME_CC
+        ? { country: deleteField(), country_code: deleteField(), city: deleteField() }
+        : _locFields(loc));
+      res = await _fastWrite(updateDoc(doc(_db, "private_logs", id), upd));
+    } else {
+      res = await _fastWrite(setDoc(doc(collection(_db, "private_logs")), Object.assign({
+        timestamp: ts, type: "reset", note, is_hardcore: plus, is_s: isS, userId: _uid,
+      }, _locFields(loc))));
+    }
+    _closeSheet();
+    _toast((id ? "Збережено" : "Записано") +
+      (loc.cc !== HOME_CC ? " · " + _locLabel(loc) : "") +
+      (res === "slow" ? " · офлайн, синхронізується пізніше" : ""));
+  } catch (e) {
+    _toast("Помилка: " + (e.code || e.message), "err");
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// ================================================================
+//  ВИБІР КРАЇНИ
+// ================================================================
+function _openPicker(title, initial, onPick) {
+  const sel = _normLoc(initial);
+  _pick = { sel, onPick };
+  const root = _root;
+  root.querySelector("#smPickSheetTitle").textContent = title;
+
+  // Угорі — дім і нещодавні країни із записів
+  const recent = [];
+  _logs.forEach((l) => {
+    const cc = l.country_code ? String(l.country_code).toUpperCase() : "";
+    if (cc && cc !== HOME_CC && recent.indexOf(cc) === -1 && recent.length < 5) recent.push(cc);
+  });
+  const cur = _getLoc().cc;
+  if (cur !== HOME_CC && recent.indexOf(cur) === -1) recent.unshift(cur);
+  if (sel.cc !== HOME_CC && recent.indexOf(sel.cc) === -1) recent.unshift(sel.cc);
+  const top = [HOME_CC].concat(recent);
+  const rest = COUNTRY_LIST.filter((c) => top.indexOf(c[0]) === -1)
+    .sort((a, b) => a[1].localeCompare(b[1], "uk"));
+
+  const opt = (cc, name) => {
+    const on = cc === sel.cc;
+    return '<button type="button" class="opt' + (on ? " active" : "") + '" role="option" aria-selected="' + on + '" data-cc="' + cc + '" data-name="' + _esc(name) + '">' +
+      '<span class="sm-pick-flag">' + _flag(cc) + '</span><span class="opt-name">' + _esc(name) + "</span>" + ICON.check + "</button>";
+  };
+  root.querySelector("#smPickList").innerHTML =
+    top.map((cc) => opt(cc, _countryName(cc))).join("") +
+    '<div class="sm-pick-sep" role="presentation"></div>' +
+    rest.map((c) => opt(c[0], c[1])).join("");
+  root.querySelector("#smPickSearch").value = "";
+  root.querySelector("#smPickCity").value = sel.cc !== HOME_CC ? sel.city : "";
+  _syncPickCity();
+  _openSheet("smPickSheet");
+  const act = root.querySelector("#smPickList .opt.active");
+  if (act) setTimeout(() => act.scrollIntoView({ block: "nearest" }), 260);
+}
+
+function _syncPickCity() {
+  if (!_pick) return;
+  _root.querySelector("#smPickCity").hidden = _pick.sel.cc === HOME_CC;
+}
+
+// ================================================================
+//  КРАЇНИ
+// ================================================================
+function _renderCountries() {
+  const box = _root && _root.querySelector("#smCountries");
+  if (!box) return;
+  const loc = _getLoc();
+  const hint = _locHint();
+  const here =
+    '<button type="button" class="card sm-here" data-loc-current>' +
+      '<span class="sm-here-flag">' + _flag(loc.cc) + "</span>" +
+      '<span class="sm-here-main">' +
+        '<span class="stat-label">Де я зараз</span>' +
+        '<span class="sm-here-name">' + _esc(loc.name) + (loc.cc !== HOME_CC && loc.city ? " · " + _esc(loc.city) : "") +
+          (loc.cc === HOME_CC ? ' <span class="muted">вдома</span>' : "") + "</span>" +
+      "</span>" +
+      ICON.chev +
+    "</button>" +
+    (hint ? _tzHintHtml(hint) : "");
+
+  if (!_loaded) { box.innerHTML = here + '<div class="empty">Завантаження…</div>'; return; }
+  if (_loadError) { box.innerHTML = here + '<div class="empty">Немає доступу до записів.</div>'; return; }
+
+  const total = _logs.length;
+  const abroad = _logs.filter((l) => l.country_code && String(l.country_code).toUpperCase() !== HOME_CC);
+  if (!abroad.length) {
+    box.innerHTML = here +
+      '<div class="card empty sm-cn-empty">' +
+        '<div class="sm-cn-empty-title">Поки лише вдома</div>' +
+        "<p>Країну новому запису ставить «Де я зараз». Країну вже зробленого запису можна змінити в його панелі." +
+        (total ? " Усі " + total + " " + _pluralLogs(total) + " — домашні." : "") + "</p>" +
+      "</div>";
+    return;
+  }
+
+  const byCc = {};
+  abroad.forEach((l) => {
+    const cc = String(l.country_code).toUpperCase();
+    const g = byCc[cc] || (byCc[cc] = { cc, name: l.country || _countryName(cc), count: 0, first: l.timestamp, last: l.timestamp, cities: {} });
+    g.count++;
+    if (l.timestamp < g.first) g.first = l.timestamp;
+    if (l.timestamp > g.last) g.last = l.timestamp;
+    if (l.city) g.cities[l.city] = (g.cities[l.city] || 0) + 1;
+  });
+  const list = Object.values(byCc).sort((a, b) => b.count - a.count);
+  const max = list[0].count;
+  const home = total - abroad.length;
+  const pct = total ? Math.round((abroad.length / total) * 100) : 0;
+  const stat = (label, value) =>
+    '<div class="stat"><div class="stat-label">' + label + '</div><div class="stat-value tnum">' + value + "</div></div>";
+
+  const rows = list.map((g) => {
+    const share = total ? Math.round((g.count / total) * 100) : 0;
+    const cities = Object.keys(g.cities).sort((a, b) => g.cities[b] - g.cities[a]).slice(0, 3).join(", ");
+    const fmt = (ts) => { const d = new Date(ts); return _pad(d.getDate()) + "." + _pad(d.getMonth() + 1) + "." + String(d.getFullYear()).slice(2); };
+    return '<div class="sm-cn-row">' +
+      '<div class="sm-cn-top">' +
+        '<span class="sm-cn-flag">' + _flag(g.cc) + "</span>" +
+        '<span class="sm-cn-name">' + _esc(g.name) + "</span>" +
+        '<span class="sm-cn-count tnum">' + g.count + " " + _pluralLogs(g.count) + "</span>" +
+      "</div>" +
+      '<div class="sm-cn-bar"><div class="sm-cn-fill" style="width:' + Math.max(2, Math.round((g.count / max) * 100)) + '%"></div></div>' +
+      '<div class="sm-cn-meta tnum">' +
+        fmt(g.first) + (g.last !== g.first ? " — " + fmt(g.last) : "") + " · " + share + "% від усіх" +
+        (cities ? " · " + _esc(cities) : "") +
+      "</div>" +
+    "</div>";
+  }).join("");
+
+  box.innerHTML = here +
+    '<div class="card sm-stats">' +
+      stat("Країн", list.length) + stat("За кордоном", abroad.length) + stat("Від усіх", pct + "%") +
+    "</div>" +
+    '<p class="hint sm-cn-home">Удома — ' + home + " " + _pluralLogs(home) + "</p>" +
+    '<div class="card sm-cn-list">' + rows + "</div>";
+}
+
+// ================================================================
+//  МЕДІА
+// ================================================================
+function _isMediaUnlocked() {
+  if (_mediaUnlocked) return true;
+  try { return sessionStorage.getItem(MEDIA_OK_KEY) === "1"; } catch (e) { return false; }
+}
+function _rememberMediaUnlock() {
+  _mediaUnlocked = true;
+  try { sessionStorage.setItem(MEDIA_OK_KEY, "1"); } catch (e) { /* noop */ }
+}
+
+function _openCode() {
+  const input = _root.querySelector("#smCode");
+  input.value = "";
+  _root.querySelector("#smCodeErr").textContent = "";
+  _openSheet("smCodeSheet");
+  setTimeout(() => input.focus(), 240);
+}
+
+function _submitCode() {
+  const input = _root.querySelector("#smCode");
+  if (input.value.trim() === MEDIA_PASS) {
+    _rememberMediaUnlock();
+    _closeSheet();
+    _showTab("media");
+    return;
+  }
+  _root.querySelector("#smCodeErr").textContent = "Невірний код";
+  input.value = "";
+  input.focus();
+}
+
+// Гортання: свайп, дотик по краях, крапки. Відео вантажаться лише при показі.
+// Звук вимкнений за замовчуванням і сам вимикається після 34 с без дотиків.
+function _initMedia() {
+  const box = _root.querySelector("#smMedia");
+  if (_media) { _media.resume(); return; }
+
+  const isVideo = (u) => /\.(mp4|webm|mov|m4v)(\?.*)?$/i.test(u);
+  const hasVideo = MEDIA_FILES.some(isVideo);
+  const frame = (u, i) => isVideo(u)
+    ? '<div class="sm-frame' + (i === 0 ? " active" : "") + '" data-src="' + _esc(u) + '"><div class="sm-spinner"></div>' +
+        '<video class="sm-img" loop muted playsinline preload="none"></video></div>'
+    : '<div class="sm-frame' + (i === 0 ? " active" : "") + '" data-img="' + _esc(u) + '"><div class="sm-spinner"></div>' +
+        '<img class="sm-img" alt="" draggable="false" /></div>';
+
+  box.innerHTML =
+    '<div class="sm-track" id="smTrack">' + MEDIA_FILES.map(frame).join("") + "</div>" +
+    '<div class="sm-media-bar">' +
+      '<div class="sm-dots">' + MEDIA_FILES.map((_, i) =>
+        '<button type="button" class="sm-dot' + (i === 0 ? " active" : "") + '" data-i="' + i + '" aria-label="' + (i + 1) + " з " + MEDIA_FILES.length + '"></button>').join("") +
+      "</div>" +
+      (hasVideo ? '<button type="button" class="icon-btn icon-btn-sm sm-sound" id="smSound" aria-pressed="false" aria-label="Звук">' + ICON.soundOff + "</button>" : "") +
+    "</div>";
+
+  const track = box.querySelector("#smTrack");
+  const frames = Array.from(box.querySelectorAll(".sm-frame"));
+  const dots = Array.from(box.querySelectorAll(".sm-dot"));
+  const sound = box.querySelector("#smSound");
+  let current = 0;
+  let muted = true;
+  let muteTimer = 0;
+  let x0 = 0;
+  let dx = 0;
+  let dragging = false;
+
+  frames.forEach((f) => {
+    const el = f.querySelector(".sm-img");
+    el.addEventListener(el.tagName === "VIDEO" ? "canplay" : "load", () => f.classList.add("loaded"));
+    el.addEventListener("error", () => f.classList.add("error"));
+  });
+
+  // Картинка чи відео — лише коли кадр показують (і сусідній наперед)
+  const load = (i) => {
+    const f = frames[i];
+    if (!f) return;
+    const v = f.querySelector("video");
+    if (v && !v.getAttribute("src") && f.dataset.src) v.src = f.dataset.src;
+    const img = f.querySelector("img");
+    if (img && !img.getAttribute("src") && f.dataset.img) img.src = f.dataset.img;
+  };
+  const applyMute = () => {
+    frames.forEach((f) => { const v = f.querySelector("video"); if (v) v.muted = muted; });
+    if (sound) {
+      sound.innerHTML = muted ? ICON.soundOff : ICON.soundOn;
+      sound.setAttribute("aria-pressed", String(!muted));
+      sound.setAttribute("aria-label", muted ? "Увімкнути звук" : "Вимкнути звук");
+      sound.classList.toggle("on", !muted);
+    }
+  };
+  const touch = () => {
+    clearTimeout(muteTimer);
+    if (!muted) muteTimer = setTimeout(() => { muted = true; applyMute(); }, MEDIA_MUTE_AFTER);
+  };
+  const play = () => {
+    const v = frames[current].querySelector("video");
+    if (!v) return;
+    v.muted = muted;
+    v.currentTime = 0;
+    v.play().catch(() => {});
+  };
+  const goTo = (i) => {
+    const n = frames.length;
+    i = (i + n) % n;
+    const pv = frames[current].querySelector("video");
+    if (pv) { pv.pause(); pv.currentTime = 0; }
     frames[current].classList.remove("active");
     dots[current].classList.remove("active");
-    current = idx;
+    current = i;
     frames[current].classList.add("active");
     dots[current].classList.add("active");
+    load(current);
+    load((current + 1) % n);
+    play();
+    touch();
+  };
 
-    // Lazy load + запуск нового відео
-    var nextVideo = frames[current].querySelector("video");
-    var hasVideos = MEDIA_FILES.some(function(u) { return isVideo(u); });
-
-    if (nextVideo) {
-      loadVideo(frames[current]);
-      nextVideo.muted = globalMuted;
-      nextVideo.currentTime = 0;
-      nextVideo.play().catch(function () {});
-      soundBtn.style.display = "flex";
-      resetInactivityTimer();
-    } else {
-      // Якщо поточний слайд не відео — ховаємо кнопку тільки якщо взагалі немає відео
-      if (!hasVideos) soundBtn.style.display = "none";
-    }
-  }
-
-  // ---- Ініціалізація першого слайду ----
-  (function init() {
-    // Завантажуємо перший слайд якщо це відео
-    var firstVideo = frames[0] && frames[0].querySelector("video");
-    if (firstVideo) {
-      loadVideo(frames[0]);
-      firstVideo.play().catch(function () {});
-      soundBtn.style.display = "flex";
-      resetInactivityTimer();
-    }
-    // Попереднє завантаження другого слайду
-    if (frames[1] && frames[1].dataset.src) {
-      var v = frames[1].querySelector("video");
-      if (v) v.src = frames[1].dataset.src;
-    }
-    // Показати кнопку звуку якщо в списку є відео
-    var hasAnyVideo = MEDIA_FILES.some(function(u) { return isVideo(u); });
-    if (hasAnyVideo) soundBtn.style.display = "flex";
-  })();
-
-  // ---- Кнопка звуку ----
-  soundBtn.addEventListener("click", function (e) {
-    e.stopPropagation();
-    globalMuted = !globalMuted;
-    applyMute(globalMuted);
-
-    // Якщо щойно увімкнули звук — скидаємо таймер бездіяльності
-    if (!globalMuted) resetInactivityTimer();
-  });
-
-  // ---- Свайп ----
-  track.addEventListener("touchstart", function (e) {
-    tx0 = e.touches[0].clientX; dragging = true; dx = 0;
-    if (!globalMuted) resetInactivityTimer();
-  }, { passive: true });
-  track.addEventListener("touchmove", function (e) {
-    if (dragging) dx = e.touches[0].clientX - tx0;
-  }, { passive: true });
-  track.addEventListener("touchend", function () {
-    if (!dragging) return; dragging = false;
-    if (Math.abs(dx) > 45) { dx < 0 ? goTo(current + 1) : goTo(current - 1); }
-    dx = 0;
-  }, { passive: true });
-
-  // ---- Тап по зонах ----
-  track.addEventListener("click", function (e) {
-    if (Math.abs(dx) > 8) return;
-    var r = track.getBoundingClientRect();
-    var x = (e.clientX - r.left) / r.width;
-    if (x < 0.30) { goTo(current - 1); }
-    else if (x > 0.70) { goTo(current + 1); }
-    if (!globalMuted) resetInactivityTimer();
-  });
-
-  // ---- Крапки ----
-  dots.forEach(function (d) {
-    d.addEventListener("click", function (e) {
+  if (sound) {
+    sound.addEventListener("click", (e) => {
       e.stopPropagation();
-      goTo(parseInt(d.dataset.i));
+      muted = !muted;
+      applyMute();
+      touch();
     });
+  }
+  track.addEventListener("touchstart", (e) => { x0 = e.touches[0].clientX; dx = 0; dragging = true; touch(); }, { passive: true });
+  track.addEventListener("touchmove", (e) => { if (dragging) dx = e.touches[0].clientX - x0; }, { passive: true });
+  track.addEventListener("touchend", () => {
+    if (!dragging) return;
+    dragging = false;
+    if (Math.abs(dx) > 45) goTo(current + (dx < 0 ? 1 : -1));
+  }, { passive: true });
+  track.addEventListener("click", (e) => {
+    if (Math.abs(dx) > 8) { dx = 0; return; }
+    const r = track.getBoundingClientRect();
+    const x = (e.clientX - r.left) / r.width;
+    if (x < 0.3) goTo(current - 1);
+    else if (x > 0.7) goTo(current + 1);
+    touch();
   });
+  track.addEventListener("contextmenu", (e) => e.preventDefault());
+  dots.forEach((d) => d.addEventListener("click", () => goTo(parseInt(d.dataset.i, 10))));
 
-  // ---- Довгий тап — заборона контекстного меню ----
-  track.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+  load(0);
+  load(1);
+  play();
 
-  // ---- Пауза при виході з вкладки / overlay ----
-  container._mediaCleanup = function () {
-    clearTimeout(inactivityTimer);
-    muteAll();
-    frames.forEach(function (f) {
-      var v = f.querySelector("video");
-      if (v) { v.pause(); v.currentTime = 0; }
-    });
+  _media = {
+    stop() {
+      clearTimeout(muteTimer);
+      muted = true;
+      applyMute();
+      frames.forEach((f) => { const v = f.querySelector("video"); if (v) { v.pause(); v.currentTime = 0; } });
+    },
+    resume() { play(); },
   };
 }
 
 // ================================================================
-//  FIREBASE
+//  ЗАКРИТТЯ, «НАЗАД», 404
 // ================================================================
-function _listenLogs(statsPanel) {
-  var app = getApp(); var db = getFirestore(app);
-  var uid = getAuth(app).currentUser.uid;
-  var q = query(collection(db, "private_logs"), orderBy("timestamp", "desc"), limit(500));
-  _unsub = onSnapshot(q, function (snap) {
-    _allLogs = snap.docs
-      .map(function (d) { return Object.assign({ id: d.id }, d.data()); })
-      .filter(function (l) { return l.userId === uid; });
-    _renderStats(statsPanel);
-    _renderCountries();
-  }, function () {
-    statsPanel.innerHTML = '<div class="sm-err">Помилка доступу. Перевір Firestore rules для private_logs</div>';
-  });
-}
-
-// ================================================================
-//  STATS PANEL
-// ================================================================
-function _renderStats(container) {
-  var now = new Date();
-  var normal = _normalLogs(); // Без S-записів
-
-  // --- Counters ---
-  var totalCount = normal.length;
-  var hardcoreCount = normal.filter(function (l) { return _isHardcore(l); }).length;
-  var sCount = _allLogs.filter(function (l) { return _isS(l); }).length;
-
-  // --- Heatmap (тільки звичайні записи, без S) ---
-  var heatmap = {};
-  normal.forEach(function (l) {
-    var d = new Date(l.timestamp);
-    var key = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-    if (!heatmap[key]) heatmap[key] = { count: 0, notes: [] };
-    heatmap[key].count++;
-    if (l.note) heatmap[key].notes.push(l.note);
-  });
-
-  var cells = [];
-  for (var i = 251; i >= 0; i--) {
-    var dt = new Date(now); dt.setDate(dt.getDate() - i);
-    var key = dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0") + "-" + String(dt.getDate()).padStart(2, "0");
-    var info = heatmap[key] || { count: 0, notes: [] };
-    var lvl = info.count === 0 ? 0 : info.count === 1 ? 1 : info.count === 2 ? 2 : info.count === 3 ? 3 : 4;
-    cells.push({ key: key, count: info.count, notes: info.notes, lvl: lvl, dow: dt.getDay() });
-  }
-
-  // --- S (clean streak) ---
-  var S = _getStreak(now);
-
-  // --- D_total / D_clean ---
-  var D_total, D_clean;
-  if (normal.length > 0) {
-    var firstTs = Math.min.apply(null, normal.map(function (l) { return l.timestamp; }));
-    D_total = Math.ceil((now.getTime() - firstTs) / 86400000) + 1;
-    if (D_total > 252) D_total = 252;
-    D_clean = D_total - Object.keys(heatmap).length;
-  } else { D_total = 1; D_clean = 0; }
-  if (D_clean < 0) D_clean = 0;
-  var D_ratio = D_total > 0 ? D_clean / D_total : 0;
-
-  // --- R_7d (без + та S) ---
-  var sevenDaysAgo = now.getTime() - 7 * 86400000;
-  var R_7d = 0;
-  normal.forEach(function (l) {
-    if (l.timestamp >= sevenDaysAgo && !_isHardcore(l)) R_7d++;
-  });
-
-  // --- S_avg ---
-  var nonHC = normal.filter(function (l) { return !_isHardcore(l); });
-  var sortedAsc = nonHC.slice().sort(function (a, b) { return a.timestamp - b.timestamp; });
-  var gaps = [];
-  for (var g = 1; g < sortedAsc.length; g++) {
-    var gap = Math.floor((sortedAsc[g].timestamp - sortedAsc[g - 1].timestamp) / 86400000);
-    if (gap > 0) gaps.push(gap);
-  }
-  var S_avg = gaps.length > 0 ? gaps.reduce(function (a, b) { return a + b; }, 0) / gaps.length : S;
-
-  // --- K_ns (+ НЕ впливає) ---
-  var K_ns = (Math.pow(D_ratio, 2) * Math.sqrt(S) * 10 - (R_7d * 15)) * -1;
-  K_ns = Math.round(K_ns * 100) / 100;
-
-  // --- R_dop (+ НЕ впливає) ---
-  var R_dop = ((Math.log(S + 1) * (D_ratio / 1.5)) - (R_7d / (S_avg + 1) * 10)) * -1;
-  R_dop = Math.round(R_dop * 100) / 100;
-
-  var kColor = K_ns < 0 ? "#ef4444" : K_ns > 50 ? "#38bdf8" : "#10b981";
-  var rColor = R_dop < 0 ? "#ef4444" : R_dop > 5 ? "#38bdf8" : "#10b981";
-
-  // --- Heatmap HTML ---
-  var colors = ["rgba(255,255,255,.04)", "#0e4429", "#006d32", "#26a641", "#39d353"];
-  var grid = "";
-  cells.forEach(function (c) {
-    var notesStr = c.notes.length > 0 ? "\n" + c.notes.join("; ") : "";
-    var tip = c.key + (c.count > 0 ? " (" + c.count + ")" : "") + notesStr;
-    grid += '<div class="sm-hm-cell" style="background:' + colors[c.lvl] + ';grid-row:' + (c.dow + 1) + '" title="' + _esc(tip) + '"></div>';
-  });
-
-  container.innerHTML =
-    // Counters
-    '<div class="sm-counters">' +
-      '<div class="sm-counter-box"><span class="sm-counter-num">' + totalCount + '</span><span class="sm-counter-lbl">всього</span></div>' +
-      '<div class="sm-counter-box"><span class="sm-counter-num sm-counter-hc">' + hardcoreCount + '</span><span class="sm-counter-lbl">з (+)</span></div>' +
-      '<div class="sm-counter-box"><span class="sm-counter-num sm-counter-streak">' + S + '</span><span class="sm-counter-lbl">стрік (д)</span></div>' +
-      (sCount > 0 ? '<div class="sm-counter-box sm-counter-s-box"><span class="sm-counter-num sm-counter-s">' + sCount + '</span><span class="sm-counter-lbl">S-ранг</span></div>' : '') +
-    '</div>' +
-
-    // Heatmap
-    '<div class="sm-section">' +
-      '<div class="sm-section-title">Активність (36 тижнів)</div>' +
-      '<div class="sm-heatmap">' + grid + '</div>' +
-      '<div class="sm-hm-legend">' +
-        '<span>менше</span>' +
-        colors.map(function (c) { return '<div class="sm-hm-cell" style="background:' + c + '"></div>'; }).join("") +
-        '<span>більше</span>' +
-      '</div>' +
-    '</div>' +
-
-    // Coefficients
-    '<div class="sm-coefs">' +
-      '<div class="sm-coef-card">' +
-        '<div class="sm-coef-top"><span class="sm-coef-label">K<sub>ns</sub></span></div>' +
-        '<div class="sm-coef-sub">Нейронна стабільність</div>' +
-        '<div class="sm-coef-val" style="color:' + kColor + '">' + K_ns.toFixed(2) + '</div>' +
-        '<div class="sm-coef-meta">S=' + S + ' · D=' + D_clean + '/' + D_total + ' · R₇=' + R_7d + '</div>' +
-      '</div>' +
-      '<div class="sm-coef-card">' +
-        '<div class="sm-coef-top"><span class="sm-coef-label">R<sub>dop</sub></span>' +
-          '<button class="sm-info-btn" id="smInfoBtn" aria-label="Формула">i</button>' +
-        '</div>' +
-        '<div class="sm-coef-sub">Дофамінова резистентність</div>' +
-        '<div class="sm-coef-val" style="color:' + rColor + '">' + R_dop.toFixed(2) + '</div>' +
-        '<div class="sm-coef-meta">ln(' + (S + 1) + ')=' + Math.log(S + 1).toFixed(2) + ' · S<sub>avg</sub>=' + S_avg.toFixed(1) + '</div>' +
-      '</div>' +
-    '</div>' +
-
-    // Tooltip (hidden by default)
-    '<div class="sm-tooltip" id="smTooltip">' +
-      'R<sub>dop</sub> = ln(Δt + 1) · 5 − (N<sub>7d</sub> · 2.5)<br>' +
-      'Δt — час без зривів (дні)<br>N<sub>7d</sub> — зриви за тиждень<br>' +
-      '<b>(+) на розрахунок не впливає</b>' +
-    '</div>' +
-
-    // Де я зараз
-    _locBarHtml() +
-
-    // Buttons
-    '<div class="sm-add-section">' +
-      '<button class="sm-add-btn" id="smAddNow">Зараз</button>' +
-      '<button class="sm-add-btn sm-add-manual" id="smAddManual">Вручну</button>' +
-    '</div>' +
-    '<div class="sm-add-section">' +
-      '<button class="sm-add-btn sm-add-ai" id="smAiBtn">Аналізувати дані</button>' +
-    '</div>' +
-
-    // Quick form
-    '<div class="sm-form sm-hidden-form" id="smQuickForm">' +
-      '<div class="sm-form-row">' +
-        '<label class="sm-plus"><input type="checkbox" id="smQuickPlus" /><span>+</span></label>' +
-        '<label class="sm-plus sm-rank-s"><input type="checkbox" id="smQuickS" /><span>S</span></label>' +
-        '<input type="text" id="smQuickNote" class="sm-input" placeholder="нотатка" />' +
-      '</div>' +
-      '<button class="sm-add-btn sm-save" id="smQuickSave">Записати</button>' +
-    '</div>' +
-
-    // Manual form
-    '<div class="sm-form sm-hidden-form" id="smManualForm">' +
-      '<input type="datetime-local" id="smManualDate" class="sm-input" />' +
-      '<button class="sm-loc-mini" id="smManualLoc"></button>' +
-      '<div class="sm-form-row">' +
-        '<label class="sm-plus"><input type="checkbox" id="smManualPlus" /><span>+</span></label>' +
-        '<label class="sm-plus sm-rank-s"><input type="checkbox" id="smManualS" /><span>S</span></label>' +
-        '<input type="text" id="smManualNote" class="sm-input" placeholder="нотатка" />' +
-      '</div>' +
-      '<button class="sm-add-btn sm-save" id="smManualSave">Зберегти</button>' +
-    '</div>' +
-
-    // Logs
-    '<div class="sm-section sm-logs-section">' +
-      '<div class="sm-section-title">Останні записи</div>' +
-      '<div id="smLogList" class="sm-log-list"></div>' +
-    '</div>';
-
-  // --- Events ---
-  var db = getFirestore(getApp());
-  var uid = getAuth(getApp()).currentUser.uid;
-
-  if (!container._locBound) {
-    container._locBound = true;
-    _bindLocBar(container, function () { _renderStats(container); _renderCountries(); });
-  }
-
-  // Tooltip toggle
-  var tipBtn = container.querySelector("#smInfoBtn");
-  var tipEl = container.querySelector("#smTooltip");
-  if (tipBtn && tipEl) {
-    tipBtn.addEventListener("click", function (e) {
-      e.stopPropagation();
-      tipEl.classList.toggle("sm-tooltip-visible");
-    });
-    container.addEventListener("click", function () { tipEl.classList.remove("sm-tooltip-visible"); });
-  }
-
-  // AI button
-  container.querySelector("#smAiBtn").addEventListener("click", copyAiPrompt);
-
-  // "Зараз"
-  container.querySelector("#smAddNow").addEventListener("click", function () {
-    var q = container.querySelector("#smQuickForm");
-    var m = container.querySelector("#smManualForm");
-    m.classList.add("sm-hidden-form");
-    q.classList.toggle("sm-hidden-form");
-  });
-
-  container.querySelector("#smQuickSave").addEventListener("click", async function () {
-    var btn = container.querySelector("#smQuickSave");
-    if (btn.disabled) return; btn.disabled = true;
-    var d = new Date();
-    d.setMinutes(d.getMinutes() - (d.getMinutes() % 10), 0, 0);
-    var plus = container.querySelector("#smQuickPlus").checked;
-    var isS = container.querySelector("#smQuickS").checked;
-    var note = container.querySelector("#smQuickNote").value.trim();
-    var loc = _getLoc();
-    try {
-      var res = await _fastWrite(setDoc(doc(collection(db, "private_logs")), Object.assign({
-        timestamp: d.getTime(), type: "reset", note: note,
-        is_hardcore: plus, is_s: isS, userId: uid
-      }, _locFields(loc))));
-      var qf = container.querySelector("#smQuickForm");
-      if (qf) {
-        qf.classList.add("sm-hidden-form");
-        container.querySelector("#smQuickNote").value = "";
-        container.querySelector("#smQuickPlus").checked = false;
-        container.querySelector("#smQuickS").checked = false;
-      }
-      _showToast("Записано" + (loc.cc !== HOME_CC ? " · " + _locLabel(loc) : "") + (res === "slow" ? " · офлайн" : ""));
-    } catch (e) { alert("Помилка: " + e.message); } finally { btn.disabled = false; }
-  });
-
-  // "Вручну"
-  container.querySelector("#smAddManual").addEventListener("click", function () {
-    var q = container.querySelector("#smQuickForm");
-    var m = container.querySelector("#smManualForm");
-    q.classList.add("sm-hidden-form");
-    m.classList.toggle("sm-hidden-form");
-    if (!m.classList.contains("sm-hidden-form")) {
-      var n = new Date();
-      container.querySelector("#smManualDate").value =
-        n.getFullYear() + "-" + String(n.getMonth() + 1).padStart(2, "0") + "-" +
-        String(n.getDate()).padStart(2, "0") + "T" + String(n.getHours()).padStart(2, "0") + ":" +
-        String(n.getMinutes()).padStart(2, "0");
-      // Країна для цього запису — за замовчуванням «Де я зараз», можна змінити
-      _manualLoc = _getLoc();
-      container.querySelector("#smManualLoc").textContent = _locLabel(_manualLoc) + " ▾";
-    }
-  });
-
-  container.querySelector("#smManualLoc").addEventListener("click", function () {
-    _openLocPicker({
-      title: "Країна запису",
-      initial: _manualLoc || _getLoc(),
-      onPick: function (loc) {
-        _manualLoc = loc;
-        var b = container.querySelector("#smManualLoc");
-        if (b) b.textContent = _locLabel(loc) + " ▾";
-      },
-    });
-  });
-
-  container.querySelector("#smManualSave").addEventListener("click", async function () {
-    var btn = container.querySelector("#smManualSave");
-    if (btn.disabled) return;
-    var val = container.querySelector("#smManualDate").value;
-    if (!val) { alert("Вкажи дату та час"); return; }
-    btn.disabled = true;
-    var plus = container.querySelector("#smManualPlus").checked;
-    var isS = container.querySelector("#smManualS").checked;
-    var note = container.querySelector("#smManualNote").value.trim();
-    var loc = _manualLoc || _getLoc();
-    try {
-      var ts = new Date(val).getTime();
-      var res = await _fastWrite(setDoc(doc(collection(db, "private_logs")), Object.assign({
-        timestamp: ts, type: "reset", note: note,
-        is_hardcore: plus, is_s: isS, userId: uid
-      }, _locFields(loc))));
-      var mf = container.querySelector("#smManualForm");
-      if (mf) {
-        mf.classList.add("sm-hidden-form");
-        container.querySelector("#smManualNote").value = "";
-        container.querySelector("#smManualPlus").checked = false;
-        container.querySelector("#smManualS").checked = false;
-      }
-      _manualLoc = null;
-      _showToast("Збережено" + (loc.cc !== HOME_CC ? " · " + _locLabel(loc) : "") + (res === "slow" ? " · офлайн" : ""));
-    } catch (e) { alert("Помилка: " + e.message); } finally { btn.disabled = false; }
-  });
-
-  // --- Logs ---
-  _renderLogs(container.querySelector("#smLogList"), db);
-}
-
-// ================================================================
-//  RENDER LOGS
-// ================================================================
-function _renderLogs(listEl, db) {
-  var recent = _allLogs.slice(0, 20);
-  if (recent.length === 0) {
-    listEl.innerHTML = '<div class="sm-empty">Записів немає</div>';
-    return;
-  }
-
-  listEl.innerHTML = recent.map(function (l) {
-    var hc = _isHardcore(l);
-    var isS = _isS(l);
-    var plusBadge = hc ? '<span class="sm-badge-plus">+</span>' : '';
-    var sBadge = isS ? '<span class="sm-badge-s">S</span>' : '';
-    var noteText = l.note ? l.note.replace(/^\+\s*/, "") : "";
-    var noteStr = noteText ? '<span class="sm-log-note">' + _esc(noteText) + '</span>' : '';
-    var itemClass = "sm-log-item" + (isS ? " sm-log-mythic" : "");
-    var lloc = _locOfLog(l);
-    var locBtn = '<button class="sm-log-loc' + (lloc.cc === HOME_CC ? ' sm-log-loc-home' : '') + '" data-loc-id="' + _esc(l.id) + '" ' +
-      'aria-label="Країна запису: ' + _esc(lloc.name) + '" title="' + _esc(_locLabel(lloc)) + '">' + _flag(lloc.cc) + '</button>';
-
-    return '<div class="' + itemClass + '">' +
-      '<div class="sm-log-left">' +
-        sBadge + plusBadge +
-        '<span class="sm-log-date">' + _fmtDate(l.timestamp) + '</span>' +
-        noteStr +
-      '</div>' +
-      locBtn +
-      '<button class="sm-log-del" data-id="' + _esc(l.id) + '" aria-label="Видалити">&times;</button>' +
-    '</div>';
-  }).join("");
-
-  // Країна вже зробленого запису — виправити вручну
-  listEl.querySelectorAll(".sm-log-loc").forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      var id = btn.dataset.locId;
-      var log = _allLogs.find(function (x) { return x.id === id; });
-      if (!log) return;
-      _openLocPicker({
-        title: "Країна запису " + _fmtDate(log.timestamp),
-        initial: _locOfLog(log),
-        onPick: function (loc) {
-          var upd = loc.cc === HOME_CC
-            ? { country: deleteField(), country_code: deleteField(), city: deleteField() }
-            : _locFields(loc);
-          _fastWrite(updateDoc(doc(db, "private_logs", id), upd)).then(function (res) {
-            _showToast("Країну змінено: " + _locLabel(loc) + (res === "slow" ? " · офлайн" : ""));
-          }).catch(function (e) { alert("Помилка: " + e.message); });
-        },
-      });
-    });
-  });
-
-  listEl.querySelectorAll(".sm-log-del").forEach(function (btn) {
-    btn.addEventListener("click", async function () {
-      if (!confirm("Видалити?")) return;
-      try { await deleteDoc(doc(db, "private_logs", btn.dataset.id)); } catch (e) { console.error(e); }
-    });
-  });
-}
-
-// ================================================================
-function _show404() {
-  _ensureStyles(); _removeExisting();
-  var o = document.createElement("div");
-  o.id = "smOverlay"; o.className = "sm-overlay";
-  o.innerHTML = '<div class="sm-404"><p class="sm-404-code">404</p><p class="sm-404-msg">Not Found</p></div>';
-  o.addEventListener("click", _removeExisting);
-  document.body.appendChild(o);
-  requestAnimationFrame(function () { o.classList.add("sm-visible"); });
-  setTimeout(_removeExisting, 2500);
-}
-
-var _histPushed = false;
-var _ignorePop = 0;
-var _popBound = false;
-
-function _onArchivePop() {
+function _onPop() {
   if (_ignorePop > 0) { _ignorePop--; return; }
-  var ov = document.getElementById("smOverlay");
-  if (!ov || !_histPushed) return;
-  // Спершу закриваємо вікно всередині (вибір країни, код) — Архів лишається
-  var gate = ov.querySelector("#smLocGate, #smPassGate");
-  if (gate) {
-    gate.remove();
+  if (!_root || !_histPushed) return;
+  // Спершу закриваємо панель усередині — Архів лишається
+  if (_sheets.length) {
+    _closeSheet();
     try { history.pushState({ smArchive: 1 }, ""); } catch (e) { _histPushed = false; }
     return;
   }
   _histPushed = false;
-  _removeExisting(true);
+  _close(true);
 }
 
-function _removeExisting(fromPop) {
-  var el = document.getElementById("smOverlay");
+function _close(fromPop) {
+  const el = _root;
   if (!el) return;
   if (fromPop !== true && _histPushed) {
     _histPushed = false;
     _ignorePop++;
     try { history.back(); } catch (e) { _ignorePop--; }
   }
-  document.body.style.overflow = "";
-  document.querySelectorAll("body > *").forEach(function (e) { if (e.id !== "smOverlay") e.style.pointerEvents = ""; });
-  if (_keyHandler) { document.removeEventListener("keydown", _keyHandler); _keyHandler = null; }
+  if (_media) _media.stop();
+  _media = null;
   if (_unsub) { _unsub(); _unsub = null; }
-  // Код на «Медіа» тут більше не скидаємо — він живе до кінця сесії
-
-  // Зупиняємо всі відео та скидаємо звук перед закриттям
-  var mediaPanel = el.querySelector("#smPanelMedia");
-  if (mediaPanel && mediaPanel._mediaCleanup) mediaPanel._mediaCleanup();
-
-  el.classList.remove("sm-visible");
-  el.addEventListener("transitionend", function () { el.remove(); }, { once: true });
-  setTimeout(function () { var x = document.getElementById("smOverlay"); if (x) x.remove(); }, 500);
+  clearTimeout(_delArmed);
+  _delArmed = 0;
+  document.removeEventListener("keydown", _onKey, true);
+  document.body.classList.remove("sm-open");
+  _root = null;
+  _sheets = [];
+  _form = null;
+  _pick = null;
+  _logId = "";
+  el.classList.remove("show");
+  setTimeout(() => el.remove(), 220);
+  // Кнопка в уже закритому бічному меню — фокус туди не повертаємо
+  if (_opener && document.contains(_opener) && !_opener.closest("#sideMenu")) _opener.focus({ preventScroll: true });
+  _opener = null;
 }
 
-// ================================================================
-//  STYLES
-// ================================================================
-function _ensureStyles() {
-  if (document.getElementById("sm-styles")) return;
-  var s = document.createElement("style");
-  s.id = "sm-styles";
-  s.textContent =
-    '.sm-overlay{position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,0);backdrop-filter:blur(0);transition:background .25s,backdrop-filter .25s;overflow-y:auto;-webkit-overflow-scrolling:touch;font-family:inherit}' +
-    '.sm-overlay.sm-visible{background:rgba(13,17,23,.97);backdrop-filter:blur(12px)}' +
-    '.sm-shell{max-width:480px;margin:0 auto;padding:16px;padding-top:calc(16px + env(safe-area-inset-top));padding-bottom:calc(24px + env(safe-area-inset-bottom));min-height:100%;box-sizing:border-box}' +
-    '.sm-header{display:flex;justify-content:space-between;align-items:center;margin-bottom:14px}' +
-    '.sm-title{color:#e6edf3;font-size:1.3rem;font-weight:800;margin:0}' +
-    '.sm-x{background:none;border:none;color:rgba(255,255,255,.4);font-size:1.8rem;cursor:pointer;padding:2px 10px;line-height:1;border-radius:8px;-webkit-tap-highlight-color:transparent}' +
-    '.sm-x:active{color:#fff;background:rgba(255,255,255,.08)}' +
-    '.sm-tabs{display:flex;gap:4px;margin-bottom:14px;background:rgba(255,255,255,.04);border-radius:10px;padding:3px}' +
-    '.sm-cn-head{display:flex;gap:8px;margin-bottom:12px}' +
-    '.sm-cn-box{flex:1;text-align:center;padding:12px 4px;background:rgba(56,189,248,.08);border:1px solid rgba(56,189,248,.25);border-radius:12px}' +
-    '.sm-cn-num{display:block;font-size:1.4rem;font-weight:900;color:#38bdf8;line-height:1}' +
-    '.sm-cn-lbl{font-size:.6rem;color:rgba(255,255,255,.4);text-transform:uppercase;letter-spacing:.5px;margin-top:4px;font-weight:700;display:block}' +
-    '.sm-cn-home{font-size:.8rem;color:rgba(255,255,255,.45);font-weight:700;padding:8px 12px;background:rgba(255,255,255,.04);border-radius:10px;margin-bottom:14px}' +
-    '.sm-cn-list{display:flex;flex-direction:column;gap:12px}' +
-    '.sm-cn-row{background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.07);border-radius:12px;padding:11px 12px}' +
-    '.sm-cn-row-top{display:flex;align-items:center;gap:8px;margin-bottom:7px}' +
-    '.sm-cn-flag{font-size:1.3rem;line-height:1}' +
-    '.sm-cn-name{flex:1;font-size:.9rem;font-weight:800;color:#e6edf3}' +
-    '.sm-cn-count{font-size:.8rem;font-weight:800;color:#38bdf8}' +
-    '.sm-cn-bar{height:6px;background:rgba(0,0,0,.3);border-radius:3px;overflow:hidden}' +
-    '.sm-cn-fill{height:100%;background:linear-gradient(90deg,#0284c7,#38bdf8);border-radius:3px}' +
-    '.sm-cn-meta{font-size:.68rem;color:rgba(255,255,255,.35);margin-top:6px;font-weight:600}' +
-    '.sm-cn-empty{text-align:center;padding:40px 20px}' +
-    '.sm-cn-empty-icon{font-size:3rem;opacity:.35;margin-bottom:10px}' +
-    '.sm-cn-empty-title{color:#e6edf3;font-size:1rem;font-weight:800;margin-bottom:8px}' +
-    '.sm-cn-empty-text{color:rgba(255,255,255,.4);font-size:.8rem;line-height:1.5;max-width:280px;margin:0 auto}' +
-    '.sm-pass-gate{position:fixed;inset:0;z-index:10060;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.75);backdrop-filter:blur(6px);opacity:0;transition:opacity .22s}' +
-    '.sm-pass-gate.sm-pass-show{opacity:1}' +
-    '.sm-pass-card{width:min(300px,86vw);background:#161b22;border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:20px;text-align:center;box-shadow:0 20px 50px rgba(0,0,0,.6)}' +
-    '.sm-pass-card.sm-shake{animation:smShake .35s}' +
-    '@keyframes smShake{0%,100%{transform:translateX(0)}20%{transform:translateX(-8px)}40%{transform:translateX(8px)}60%{transform:translateX(-5px)}80%{transform:translateX(5px)}}' +
-    '.sm-pass-title{color:#e6edf3;font-size:.95rem;font-weight:800;margin-bottom:14px}' +
-    '.sm-pass-input{width:100%;box-sizing:border-box;background:#0d1117;border:1px solid rgba(255,255,255,.15);color:#e6edf3;padding:12px;border-radius:10px;font-size:1.4rem;text-align:center;letter-spacing:.4em;font-family:inherit}' +
-    '.sm-pass-input:focus{outline:none;border-color:#6366f1}' +
-    '.sm-pass-err{color:#f43f5e;font-size:.75rem;font-weight:700;min-height:16px;margin-top:8px}' +
-    '.sm-pass-btns{display:flex;gap:8px;margin-top:12px}' +
-    '.sm-pass-btns button{flex:1;padding:10px;border-radius:10px;font-family:inherit;font-weight:800;font-size:.85rem;cursor:pointer;-webkit-tap-highlight-color:transparent}' +
-    '.sm-pass-cancel{background:transparent;border:1px solid rgba(255,255,255,.15);color:rgba(255,255,255,.5)}' +
-    '.sm-pass-ok{background:#6366f1;border:none;color:#fff}' +
-    '.sm-tab{flex:1;padding:9px 0;border:none;background:none;color:rgba(255,255,255,.4);font-size:.85rem;font-weight:700;border-radius:8px;cursor:pointer;font-family:inherit;-webkit-tap-highlight-color:transparent;transition:all .2s}' +
-    '.sm-tab.active{background:rgba(255,255,255,.1);color:#e6edf3}' +
-    '.sm-panel{display:none}.sm-panel.active{display:block}' +
-    '.sm-section{margin-bottom:14px}' +
-    '.sm-section-title{font-size:.7rem;font-weight:800;color:rgba(255,255,255,.3);text-transform:uppercase;letter-spacing:1px;margin-bottom:8px}' +
-    '.sm-logs-section{margin-top:14px}' +
+// Повторне відкриття, поки старе вікно ще згасає
+function _removeNow() {
+  const old = document.getElementById("smOverlay");
+  if (old) old.remove();
+}
 
-    /* counters */
-    '.sm-counters{display:flex;gap:8px;margin-bottom:14px}' +
-    '.sm-counter-box{flex:1;text-align:center;padding:10px 4px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.06);border-radius:10px}' +
-    '.sm-counter-num{display:block;font-size:1.4rem;font-weight:900;color:#e6edf3;line-height:1}' +
-    '.sm-counter-hc{color:#f59e0b}' +
-    '.sm-counter-streak{color:#10b981}' +
-    '.sm-counter-lbl{display:block;font-size:.6rem;color:rgba(255,255,255,.3);text-transform:uppercase;letter-spacing:.5px;margin-top:4px}' +
-
-    /* heatmap */
-    '.sm-heatmap{display:grid;grid-template-rows:repeat(7,1fr);grid-auto-flow:column;grid-auto-columns:1fr;gap:2px}' +
-    '.sm-hm-cell{aspect-ratio:1;border-radius:2px;min-width:0}' +
-    '.sm-hm-legend{display:flex;align-items:center;justify-content:flex-end;gap:3px;font-size:.6rem;color:rgba(255,255,255,.25);margin-top:6px}' +
-    '.sm-hm-legend .sm-hm-cell{width:9px;height:9px;flex-shrink:0;aspect-ratio:auto}' +
-
-    /* coefs */
-    '.sm-coefs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}' +
-    '.sm-coef-card{background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.06);border-radius:12px;padding:14px 10px;text-align:center;min-width:0}' +
-    '.sm-coef-top{display:flex;align-items:center;justify-content:center;gap:6px}' +
-    '.sm-coef-label{font-size:1.1rem;font-weight:800;color:rgba(255,255,255,.7);line-height:1}' +
-    '.sm-coef-sub{font-size:.55rem;color:rgba(255,255,255,.3);text-transform:uppercase;letter-spacing:.5px;margin-top:4px;margin-bottom:10px;line-height:1.3}' +
-    '.sm-coef-val{font-size:1.9rem;font-weight:900;line-height:1;margin-bottom:6px}' +
-    '.sm-coef-meta{font-size:.55rem;color:rgba(255,255,255,.25);line-height:1.4;overflow:hidden;text-overflow:ellipsis}' +
-
-    /* info button */
-    '.sm-info-btn{width:18px;height:18px;border-radius:50%;border:1px solid rgba(255,255,255,.2);background:none;color:rgba(255,255,255,.4);font-size:.65rem;font-weight:800;font-style:italic;cursor:pointer;display:flex;align-items:center;justify-content:center;-webkit-tap-highlight-color:transparent;font-family:Georgia,serif;line-height:1;padding:0}' +
-    '.sm-info-btn:active{color:#fff;border-color:rgba(255,255,255,.5)}' +
-
-    /* tooltip */
-    '.sm-tooltip{display:none;padding:10px 12px;background:rgba(30,41,59,.95);border:1px solid rgba(99,102,241,.3);border-radius:10px;font-size:.75rem;color:rgba(255,255,255,.6);line-height:1.5;margin-bottom:14px}' +
-    '.sm-tooltip-visible{display:block}' +
-
-    /* buttons */
-    '.sm-add-section{display:flex;gap:8px;margin-bottom:8px}' +
-    '.sm-add-btn{flex:1;padding:10px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.04);color:rgba(255,255,255,.6);font-size:.85rem;font-weight:700;border-radius:10px;cursor:pointer;font-family:inherit;-webkit-tap-highlight-color:transparent;transition:all .15s}' +
-    '.sm-add-btn:active:not(:disabled){background:rgba(255,255,255,.1);color:#fff}' +
-    '.sm-add-btn:disabled{opacity:.5;cursor:not-allowed}' +
-    '.sm-add-manual{border-style:dashed}' +
-    '.sm-add-ai{background:rgba(99,102,241,.1);border-color:rgba(99,102,241,.25);color:rgba(99,102,241,.8)}' +
-    '.sm-add-ai:active{background:rgba(99,102,241,.2);color:#818cf8}' +
-    '.sm-save{background:rgba(16,185,129,.15);border-color:rgba(16,185,129,.3);color:#10b981;margin-top:6px}' +
-    '.sm-save:active{background:rgba(16,185,129,.25)}' +
-
-    /* forms */
-    '.sm-form{flex-direction:column;gap:8px;margin-bottom:12px;padding:12px;background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.06);border-radius:10px}' +
-    '.sm-hidden-form{display:none!important}' +
-    '.sm-form:not(.sm-hidden-form){display:flex}' +
-    '.sm-form-row{display:flex;gap:8px;align-items:center}' +
-    '.sm-input{padding:9px 10px;border:1px solid rgba(255,255,255,.1);background:rgba(0,0,0,.3);color:#e6edf3;border-radius:8px;font-size:.85rem;font-family:inherit;outline:none;box-sizing:border-box;width:100%;flex:1}' +
-    '.sm-input:focus{border-color:rgba(99,102,241,.5)}' +
-    '.sm-plus{display:flex;align-items:center;gap:6px;color:rgba(255,255,255,.4);font-size:.9rem;cursor:pointer;white-space:nowrap;padding:8px 10px;border:1px solid rgba(255,255,255,.1);border-radius:8px;background:rgba(0,0,0,.2)}' +
-    '.sm-plus input{margin:0;cursor:pointer}' +
-    '.sm-plus span{font-weight:900;color:rgba(255,255,255,.5)}' +
-    '.sm-plus input:checked+span{color:#f59e0b}' +
-
-    /* log list */
-    '.sm-log-list{max-height:260px;overflow-y:auto}' +
-    '.sm-log-item{display:flex;flex-direction:row;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.04);gap:8px}' +
-    '.sm-log-left{display:flex;align-items:center;gap:6px;flex:1;min-width:0;overflow:hidden}' +
-    '.sm-log-date{color:rgba(255,255,255,.45);font-size:.8rem;font-weight:600;white-space:nowrap}' +
-    '.sm-log-note{color:rgba(255,255,255,.25);font-style:italic;font-size:.7rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}' +
-    '.sm-badge-plus{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 4px;border-radius:4px;background:rgba(245,158,11,.15);color:#f59e0b;font-size:.7rem;font-weight:900;text-shadow:0 0 6px rgba(245,158,11,.4);flex-shrink:0}' +
-
-    /* S-rank — міфічний */
-    '.sm-rank-s span{color:#ef4444!important;text-shadow:0 0 8px rgba(239,68,68,.5)}' +
-    '.sm-rank-s input:checked + span{color:#fff!important;text-shadow:0 0 12px rgba(239,68,68,.9),0 0 4px #fff}' +
-
-    '.sm-counter-s{background:linear-gradient(45deg,#ef4444,#f59e0b,#ef4444,#dc2626);background-size:300% 300%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:smShimmer 3s ease infinite}' +
-    '.sm-counter-s-box{border:1px solid rgba(239,68,68,.4);background:rgba(239,68,68,.05)}' +
-    '@keyframes smShimmer{0%,100%{background-position:0% 50%}50%{background-position:100% 50%}}' +
-
-    '.sm-badge-s{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:5px;background:linear-gradient(135deg,#ef4444,#dc2626);color:#fff;font-size:.75rem;font-weight:900;flex-shrink:0;box-shadow:0 0 12px rgba(239,68,68,.6),inset 0 1px 0 rgba(255,255,255,.3);text-shadow:0 1px 2px rgba(0,0,0,.5);letter-spacing:.5px;font-family:Georgia,serif;font-style:italic}' +
-
-    '.sm-log-mythic{position:relative;background:rgba(239,68,68,.04);border-radius:10px;padding:8px 10px!important;margin:6px -4px;border-bottom:none!important;overflow:hidden;animation:smMythicGlow 4s ease-in-out infinite}' +
-    '.sm-log-mythic::before{content:"";position:absolute;inset:0;border-radius:10px;padding:2px;background:linear-gradient(45deg,#ef4444,#f59e0b,#ef4444,#dc2626,#ef4444,#7f1d1d,#ef4444);background-size:300% 300%;-webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;mask-composite:exclude;animation:smShimmer 3s linear infinite;pointer-events:none}' +
-    '@keyframes smMythicGlow{0%,100%{box-shadow:0 0 8px rgba(239,68,68,.15)}50%{box-shadow:0 0 20px rgba(239,68,68,.4)}}' +
-    '.sm-log-del{background:none;border:none;color:rgba(255,255,255,.15);font-size:1.4rem;cursor:pointer;min-width:28px;min-height:28px;display:flex;align-items:center;justify-content:center;flex-shrink:0;-webkit-tap-highlight-color:transparent;line-height:1;border-radius:6px}' +
-    '.sm-log-del:active{color:#ef4444;background:rgba(239,68,68,.1)}' +
-    '.sm-empty{text-align:center;color:rgba(255,255,255,.2);padding:14px;font-size:.85rem}' +
-    '.sm-err{text-align:center;color:#ef4444;padding:20px;font-size:.9rem}' +
-
-    /* toast */
-    '.sm-toast{position:fixed;bottom:30px;left:50%;transform:translateX(-50%) translateY(20px);background:rgba(16,185,129,.9);color:#fff;padding:8px 20px;border-radius:8px;font-size:.85rem;font-weight:700;z-index:10001;opacity:0;transition:opacity .2s,transform .2s;pointer-events:none}' +
-    '.sm-toast-visible{opacity:1;transform:translateX(-50%) translateY(0)}' +
-
-    /* media */
-    '.sm-track{position:relative;width:100%;aspect-ratio:4/3;border-radius:12px;overflow:hidden;background:rgba(255,255,255,.03);-webkit-tap-highlight-color:transparent;margin-bottom:10px;cursor:pointer}' +
-    '.sm-frame{position:absolute;top:0;left:0;width:100%;height:100%;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .3s;pointer-events:none}' +
-    '.sm-frame.active{opacity:1;pointer-events:auto}' +
-    '.sm-img{max-width:100%;max-height:100%;object-fit:contain;-webkit-user-drag:none;user-select:none;-webkit-user-select:none;opacity:0;transition:opacity .3s}' +
-    'video.sm-img{pointer-events:none;background:#000}' +
-    '.sm-frame.loaded .sm-img{opacity:1}' +
-    '.sm-frame.error .sm-img{display:none}' +
-    '.sm-frame.error::after{content:"Помилка";color:rgba(255,255,255,.2);font-size:.85rem}' +
-    '.sm-spinner{position:absolute;width:24px;height:24px;border:2px solid rgba(255,255,255,.08);border-top-color:rgba(255,255,255,.4);border-radius:50%;animation:smSpin .7s linear infinite}' +
-    '.sm-frame.loaded .sm-spinner,.sm-frame.error .sm-spinner{display:none}' +
-    '@keyframes smSpin{to{transform:rotate(360deg)}}' +
-    '.sm-media-footer{display:flex;align-items:center;justify-content:center;gap:12px;margin-top:10px;position:relative}' +
-    '.sm-dots{display:flex;gap:8px;justify-content:center}' +
-    '.sm-sound-btn{display:none;align-items:center;justify-content:center;width:34px;height:34px;border-radius:50%;border:1.5px solid rgba(255,255,255,.18);background:rgba(0,0,0,.35);color:rgba(255,255,255,.45);cursor:pointer;flex-shrink:0;-webkit-tap-highlight-color:transparent;transition:all .2s;padding:0;position:absolute;right:0}' +
-    '.sm-sound-btn:active{background:rgba(255,255,255,.12);color:#fff}' +
-    '.sm-sound-btn.sm-sound-on{border-color:rgba(99,102,241,.6);color:#818cf8;background:rgba(99,102,241,.15)}' +
-    '.sm-dot{width:6px;height:6px;border-radius:50%;background:rgba(255,255,255,.15);cursor:pointer;transition:all .2s;-webkit-tap-highlight-color:transparent}' +
-    '.sm-dot.active{background:#fff;width:18px;border-radius:3px}' +
-
-    /* 404 */
-    '.sm-404{text-align:center;padding-top:35vh}' +
-    '.sm-404-code{font-size:5rem;font-weight:800;color:rgba(255,255,255,.15);margin:0;line-height:1}' +
-    '.sm-404-msg{color:rgba(255,255,255,.15);font-size:1rem;margin:8px 0 0}' +
-
-    /* «Де я зараз» */
-    '.sm-loc-wrap{margin-bottom:10px}' +
-    '.sm-loc{display:flex;align-items:center;gap:10px;width:100%;padding:9px 12px;border:1px solid rgba(255,255,255,.08);background:rgba(255,255,255,.03);border-radius:10px;cursor:pointer;font-family:inherit;text-align:left;-webkit-tap-highlight-color:transparent}' +
-    '.sm-loc:active{background:rgba(255,255,255,.07)}' +
-    '.sm-loc-abroad{border-color:rgba(56,189,248,.4);background:rgba(56,189,248,.08)}' +
-    '.sm-loc-flag{font-size:1.35rem;line-height:1;flex-shrink:0}' +
-    '.sm-loc-text{display:flex;flex-direction:column;min-width:0;flex:1}' +
-    '.sm-loc-lbl{font-size:.58rem;font-weight:800;color:rgba(255,255,255,.35);text-transform:uppercase;letter-spacing:.8px}' +
-    '.sm-loc-name{font-size:.88rem;font-weight:800;color:#e6edf3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
-    '.sm-loc-abroad .sm-loc-name{color:#7dd3fc}' +
-    '.sm-loc-home{font-size:.62rem;font-weight:700;color:rgba(255,255,255,.3);margin-left:4px}' +
-    '.sm-loc-edit{font-size:.7rem;font-weight:800;color:rgba(255,255,255,.4);flex-shrink:0}' +
-    '.sm-loc-hint{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;font-size:.75rem;font-weight:700;line-height:1.4;color:#fde68a;padding:8px 10px;margin-bottom:6px;background:rgba(245,158,11,.08);border:1px solid rgba(245,158,11,.25);border-radius:10px}' +
-    '.sm-loc-hint-btns{display:inline-flex;gap:6px;margin-left:auto}' +
-    '.sm-loc-hint-btns button{padding:4px 12px;border-radius:8px;font-family:inherit;font-weight:800;font-size:.75rem;cursor:pointer;-webkit-tap-highlight-color:transparent}' +
-    '.sm-loc-hint-yes{background:#f59e0b;border:none;color:#1c1303}' +
-    '.sm-loc-hint-no{background:transparent;border:1px solid rgba(255,255,255,.2);color:rgba(255,255,255,.6)}' +
-    '.sm-loc-mini{align-self:flex-start;padding:7px 10px;border:1px dashed rgba(56,189,248,.35);background:rgba(56,189,248,.06);color:#7dd3fc;border-radius:8px;font-family:inherit;font-weight:700;font-size:.8rem;cursor:pointer;-webkit-tap-highlight-color:transparent}' +
-
-    /* вибір країни */
-    '.sm-pick-card{width:min(360px,92vw);max-height:86vh;display:flex;flex-direction:column;gap:10px;text-align:left;box-sizing:border-box}' +
-    '.sm-pick-card .sm-pass-title{margin-bottom:0;text-align:center}' +
-    '.sm-pick-card .sm-input{flex:none}' +
-    '.sm-pick-list{overflow-y:auto;flex:1 1 auto;min-height:120px;max-height:46vh;display:flex;flex-direction:column;gap:2px;margin:0 -4px;padding:0 4px;overscroll-behavior:contain}' +
-    '.sm-pick-c{display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;border:1px solid transparent;background:none;color:#e6edf3;border-radius:8px;font-family:inherit;font-size:.88rem;font-weight:700;text-align:left;cursor:pointer;flex-shrink:0;-webkit-tap-highlight-color:transparent}' +
-    '.sm-pick-c:active{background:rgba(255,255,255,.06)}' +
-    '.sm-pick-c.sel{background:rgba(56,189,248,.12);border-color:rgba(56,189,248,.45);color:#7dd3fc}' +
-    '.sm-pick-flag{font-size:1.2rem;line-height:1}' +
-    '.sm-pick-sep{height:1px;background:rgba(255,255,255,.08);margin:6px 0;flex-shrink:0}' +
-    '.sm-pick-card .sm-pass-btns{margin-top:0}' +
-
-    /* прапорець біля запису */
-    '.sm-log-loc{background:none;border:none;font-size:1rem;line-height:1;cursor:pointer;min-width:28px;min-height:28px;display:flex;align-items:center;justify-content:center;flex-shrink:0;border-radius:6px;padding:0;-webkit-tap-highlight-color:transparent}' +
-    '.sm-log-loc-home{opacity:.3;filter:grayscale(1)}' +
-    '.sm-log-loc:active{background:rgba(255,255,255,.08)}';
-  document.head.appendChild(s);
+function _show404() {
+  _removeNow();
+  const o = document.createElement("div");
+  o.id = "smOverlay";
+  o.className = "sm sm-404";
+  o.innerHTML = '<p class="sm-404-code">404</p><p class="sm-404-msg">Not Found</p>';
+  const close = () => { o.classList.remove("show"); setTimeout(() => o.remove(), 220); };
+  o.addEventListener("click", close);
+  document.body.appendChild(o);
+  requestAnimationFrame(() => o.classList.add("show"));
+  setTimeout(close, 2500);
 }
