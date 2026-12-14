@@ -10,6 +10,12 @@ import {
   browserLocalPersistence, indexedDBLocalPersistence, browserSessionPersistence,
 } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
 
+// Власник — акаунт з ADMIN_UID (firebase-config.js); інший акаунт проєкту бачить те саме, що гість.
+// Через простір імен: старий firebase-config.js без ADMIN_UID не ламає сторінку.
+import * as _cfgNs from "../firebase-config.js";
+const _ADMIN_UID = String(_cfgNs.ADMIN_UID || "");
+const _isOwner = (u) => !!u && (!_ADMIN_UID || u.uid === _ADMIN_UID);
+
 // УВАГА: visitor_logs може записати будь-хто з інтернету (ключ API публічний).
 // Тому КОЖНЕ поле запису — недовірений текст: у HTML лише через esc(),
 // числа — лише через num(). Інакше чужий скрипт виконається в сесії адміна.
@@ -48,7 +54,7 @@ onAuthStateChanged(auth, (user) => {
   const content = document.getElementById("visContent");
   const not404 = document.getElementById("vis404");
 
-  if (!user) {
+  if (!_isOwner(user)) {
     content.classList.remove("visible");
     not404.classList.add("visible");
     status.style.display = "none";
