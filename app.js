@@ -1062,9 +1062,12 @@ function getStatUpdateData(exercise, finalResultStr) {
   if (baseEx.includes(exercise)) {
     return { key: exercise, val: parseValue(finalResultStr) };
   }
-  // Бігові: "Біг 5 км" → ключ "Біг", значення = дистанція в км
+  // Бігові: "Біг 5 км" → ключ "Біг", значення = дистанція в км.
+  // Дистанція — з результату «12:30 (3 км)», а в старих записах «12:40» її там немає —
+  // тоді з назви. Раніше такі записи давали 0 км, і в «Пробіг» вони не потрапляли.
   if (exercise.startsWith("Біг ")) {
-    return { key: EX.RUN, val: parseDistFromCount(finalResultStr) };
+    const fromName = exercise.match(/^Біг ([\d.]+) км$/);
+    return { key: EX.RUN, val: parseDistFromCount(finalResultStr) || (fromName ? parseFloat(fromName[1]) : 0) };
   }
   // Старий формат без дистанції в назві
   if (exercise === EX.RUN) {
