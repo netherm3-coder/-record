@@ -258,6 +258,8 @@ onAuthStateChanged(auth, (user) => {
   if (shootingBtnShow) shootingBtnShow.style.display = "flex";
   const cansBtnShow = document.getElementById("cansBtn");
   if (cansBtnShow) cansBtnShow.style.display = "flex";
+  const vybirkoviBtnShow = document.getElementById("vybirkoviBtn");
+  if (vybirkoviBtnShow) vybirkoviBtnShow.style.display = "flex";
   } else {
     isAdmin = false;
     localStorage.removeItem("isAdmin"); // старий прапор Архіву — прибираємо
@@ -276,6 +278,8 @@ onAuthStateChanged(auth, (user) => {
   if (shootingBtnHide) shootingBtnHide.style.display = "none";
   const cansBtnHide = document.getElementById("cansBtn");
   if (cansBtnHide) cansBtnHide.style.display = "none";
+  const vybirkoviBtnHide = document.getElementById("vybirkoviBtn");
+  if (vybirkoviBtnHide) vybirkoviBtnHide.style.display = "none";
 
     // ХОВАЄМО ФОТО (у панелі й у меню) ТА ВИКИДАЄМО З ВКЛАДКИ, ЯКЩО ГІСТЬ
     if (drawerPhotos) drawerPhotos.style.display = "none";
