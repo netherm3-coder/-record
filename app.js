@@ -1,4 +1,6 @@
 import { firebaseConfig } from "./firebase-config.js";
+// Через простір імен: старий firebase-config.js без ADMIN_UID не ламає застосунок
+import * as _cfg from "./firebase-config.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
 import {
   getFirestore,
@@ -206,18 +208,33 @@ document.getElementById("workoutDate").valueAsDate = new Date();
   }
 }
 
+// Власник — акаунт з ADMIN_UID (firebase-config.js). Порожній ADMIN_UID — як раніше:
+// будь-який акаунт, що увійшов. В одному проєкті Firebase реєструються й акаунти
+// WorkoutTitan, тож «увійшов» ≠ «власник»: інший акаунт бачить сайт як гість.
+const _ADMIN_UID = String(_cfg.ADMIN_UID || "");
+const _isOwner = (u) => !!u && (!_ADMIN_UID || u.uid === _ADMIN_UID);
+
 onAuthStateChanged(auth, (user) => {
   const drawerPhotos = document.getElementById("drawerPhotos");
   const weightPanel = document.getElementById("weightAdminPanel");
   const adminSecretBtn = document.getElementById("adminSecretBtn");
-  window.__isAdmin = !!user; // для досягнень: гостям приватні категорії не показуємо
+  const owner = _isOwner(user);
+  window.__isAdmin = owner; // для досягнень: гостям приватні категорії не показуємо
 
   // Сесія зникла, а на цьому телефоні входив адмін — входимо зі збереженого в браузері
   if (!user) _trySilentLogin();
 
-  if (user) {
+  // Увійшов не власник: лише перегляд, але вийти з акаунта можна.
+  // UID у меню — щоб одразу побачити, якщо в firebase-config.js вписано не той.
+  const notOwnerNote = document.getElementById("notOwnerNote");
+  if (notOwnerNote) {
+    notOwnerNote.hidden = !user || owner;
+    const uidEl = document.getElementById("notOwnerUid");
+    if (uidEl) uidEl.textContent = user && !owner ? user.uid : "";
+  }
+
+  if (owner) {
     isAdmin = true;
-    localStorage.setItem("isAdmin", "true"); // Прапор для секретного модуля
     // Просимо браузер не стирати дані сайту при нестачі місця на телефоні:
     // разом із ними зникає й сесія входу, і доводиться знову вводити пароль
     try {
@@ -232,7 +249,7 @@ onAuthStateChanged(auth, (user) => {
     if (drawerPhotos) drawerPhotos.style.display = "flex";
     window.setAddAvailable?.(true);
 
-  if (adminSecretBtn && localStorage.getItem("isAdmin") === "true") adminSecretBtn.style.display = "flex";
+  if (adminSecretBtn) adminSecretBtn.style.display = "flex";
   const adminVisitorsBtn = document.getElementById("adminVisitorsBtn");
   if (adminVisitorsBtn) adminVisitorsBtn.style.display = "flex";
   const adminLoginBtnHide = document.getElementById("adminLoginBtn");
@@ -243,16 +260,18 @@ onAuthStateChanged(auth, (user) => {
   if (cansBtnShow) cansBtnShow.style.display = "flex";
   } else {
     isAdmin = false;
-    localStorage.removeItem("isAdmin"); // Знімаємо прапор при виході
+    localStorage.removeItem("isAdmin"); // старий прапор Архіву — прибираємо
     document.getElementById("adminPanel").style.display = "none";
-    document.getElementById("logoutBtn").style.display = "none";
+    // Чужий акаунт може вийти; гість — увійти
+    document.getElementById("logoutBtn").style.display = user ? "flex" : "none";
+    if (user) document.getElementById("loginSection").style.display = "none";
     if (weightPanel) weightPanel.style.display = "none";
 
   if (adminSecretBtn) adminSecretBtn.style.display = "none";
   const adminVisitorsBtnHide = document.getElementById("adminVisitorsBtn");
   if (adminVisitorsBtnHide) adminVisitorsBtnHide.style.display = "none";
   const adminLoginBtnShow = document.getElementById("adminLoginBtn");
-  if (adminLoginBtnShow) adminLoginBtnShow.style.display = "flex";
+  if (adminLoginBtnShow) adminLoginBtnShow.style.display = user ? "none" : "flex";
   const shootingBtnHide = document.getElementById("shootingBtn");
   if (shootingBtnHide) shootingBtnHide.style.display = "none";
   const cansBtnHide = document.getElementById("cansBtn");
@@ -271,7 +290,7 @@ onAuthStateChanged(auth, (user) => {
   listenToMeta();
   // Досягнення рахуються з УСІЄЇ історії (журнал вантажить лише 50 останніх).
   // Власнику — одразу (щоб «Розблоковано!» було чесним), гостям — коли відкриють вкладку.
-  if (user) listenToAllWorkouts();
+  if (owner) listenToAllWorkouts();
   if (window.renderAchievementsTab && document.getElementById("tab-achievements")?.classList.contains("active")) {
     window.renderAchievementsTab();
   }
@@ -2150,10 +2169,11 @@ listenToWorkouts();
   // тож адміна не сплутаємо з гостем навіть на повільному телефоні.
   let firstAuth = true;
   onAuthStateChanged(auth, (user) => {
-    if (user) lsSet(OWNER_KEY, "1");
+    const owner = _isOwner(user);
+    if (owner) lsSet(OWNER_KEY, "1");
     if (!firstAuth) return;
     firstAuth = false;
-    if (user || lsGet(OWNER_KEY) === "1") return;
+    if (owner || lsGet(OWNER_KEY) === "1") return;
     if (sessionStorage.getItem(sessionKey)) return;
     logVisit();
   });
@@ -2251,7 +2271,7 @@ function listenToMeta() {
   if (_cansUnsub) { _cansUnsub(); _cansUnsub = null; }
 
   // Колекція банок — для досягнень. Лише метадані, без фото.
-  if (auth.currentUser) {
+  if (_isOwner(auth.currentUser)) {
     try {
       _cansUnsub = onSnapshot(
         collection(db, "cans"),
@@ -2287,7 +2307,7 @@ function listenToMeta() {
   });
 
   // Стрільба — для досягнень
-  if (auth.currentUser) {
+  if (_isOwner(auth.currentUser)) {
     try {
       const uidS = auth.currentUser.uid;
       _shootingUnsub = onSnapshot(
@@ -2308,8 +2328,8 @@ function listenToMeta() {
     } catch (e) { _achLoaded.shooting = true; }
   }
 
-  // Архів — для досягнень. Доступний лише адміну.
-  if (auth.currentUser) {
+  // Архів — для досягнень. Доступний лише власнику.
+  if (_isOwner(auth.currentUser)) {
     try {
       const uid = auth.currentUser.uid;
       _privateLogsUnsub = onSnapshot(
@@ -3361,7 +3381,7 @@ function _warnPrivRules() {
 window.listenToPrivateWeight = () => {
   if (_privWeightUnsub) { _privWeightUnsub(); _privWeightUnsub = null; }
   _privWeights = {};
-  if (!auth.currentUser) return;
+  if (!_isOwner(auth.currentUser)) return;
   _privWeightUnsub = onSnapshot(
     collection(db, "weight_private"),
     (snap) => {
@@ -3382,7 +3402,7 @@ window.listenToPrivateWeight = () => {
 // Запис у weight_private і видалення з weight — в одному батчі: або обидва, або нічого.
 const PRIV_CHECK_KEY = "privWeightCheckedAt";
 async function _migratePrivateWeight() {
-  if (_privMigrationDone || !auth.currentUser) return;
+  if (_privMigrationDone || !_isOwner(auth.currentUser)) return;
   _privMigrationDone = true;
   // Повна перевірка раз на 7 днів — щоб не читати всю колекцію ваги при кожному вході
   const lastCheck = parseInt(localStorage.getItem(PRIV_CHECK_KEY) || "0");
@@ -4116,8 +4136,8 @@ let unsubscribePhotos = null;
 window.listenToPhotos = () => {
   if (unsubscribePhotos) { unsubscribePhotos(); unsubscribePhotos = null; }
 
-  // Фото прогресу — лише адміну (у правилах photos читає тільки адмін)
-  if (!auth.currentUser) {
+  // Фото прогресу — лише власнику (у правилах photos читає тільки адмін)
+  if (!_isOwner(auth.currentUser)) {
     allPhotos = [];
     return;
   }

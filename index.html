@@ -70,7 +70,7 @@
         </button>
       </div>
 
-      <!-- Тимчасове місце досягнень і фото, доки не з'явиться постійне -->
+      <!-- Досягнення й фото прогресу — у бічному меню (рішення власника, грудень 2026) -->
       <div class="drawer-group drawer-group-first">
         <button type="button" class="drawer-row" data-open-tab="tab-achievements">
           <svg class="drawer-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="9" r="6" /><path d="M8.6 13.9L7 21.5l5-2.8 5 2.8-1.6-7.6" /></svg>
@@ -133,6 +133,11 @@
       </div>
 
       <div class="drawer-group">
+        <!-- Увійшов акаунт, що не є власником (ADMIN_UID у firebase-config.js): лише перегляд -->
+        <p class="drawer-note" id="notOwnerNote" hidden>
+          Цей акаунт не власника — лише перегляд.
+          <span class="drawer-note-uid">UID: <span class="selectable" id="notOwnerUid"></span></span>
+        </p>
         <button type="button" id="adminLoginBtn" class="drawer-row">
           <svg class="drawer-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M9.5 16l4-4-4-4M13.5 12H4" /></svg>
           <span class="drawer-row-title">Увійти як адмін</span>
