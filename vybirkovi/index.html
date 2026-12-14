@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="uk">
+<html lang="uk" class="vy-gate">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -407,9 +407,28 @@
           animation: none !important;
         }
       }
+      /* Доступ: поки не перевірено вхід, сторінки не видно; не власнику — 404 */
+      html.vy-gate body > .container { visibility: hidden; }
+      .vy-404 {
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        padding: 24px;
+        text-align: center;
+      }
+      .vy-404[hidden] { display: none; }
+      .vy-404-code { margin: 0; font-size: 64px; font-weight: 800; opacity: 0.35; }
+      .vy-404-msg { margin: 0; font-size: 15px; opacity: 0.55; }
     </style>
   </head>
   <body>
+    <div class="vy-404" id="vy404" hidden>
+      <p class="vy-404-code">404</p>
+      <p class="vy-404-msg" id="vy404Msg">Not Found</p>
+    </div>
     <div class="container">
       <div class="header-box">
         <a
@@ -4246,6 +4265,56 @@
         card.querySelector("details").open = true;
         card.scrollIntoView({ block: "start" });
         window.scrollBy(0, -70);
+      });
+    </script>
+    <!-- Вибіркові бачить лише власник (ADMIN_UID у firebase-config.js), як Архів і Банки.
+         Іншим — 404, а розмітку з даними прибираємо зі сторінки. -->
+    <script>
+      // Запасний вихід: якщо модуль Firebase не завантажився (немає мережі), за 8 с
+      // кажемо про це прямо, а не лишаємо порожній екран. Звичайний скрипт —
+      // виконається, навіть коли модуль нижче впаде на імпорті.
+      window.__vyGateTimer = setTimeout(function () {
+        if (!document.documentElement.classList.contains("vy-gate")) return;
+        var c = document.querySelector("body > .container");
+        if (c) c.remove();
+        var nf = document.getElementById("vy404");
+        document.getElementById("vy404Msg").textContent = "Не вдалося перевірити вхід. Перевір мережу й онови сторінку.";
+        nf.hidden = false;
+        document.documentElement.classList.remove("vy-gate");
+      }, 8000);
+    </script>
+    <script type="module">
+      import * as cfg from "../firebase-config.js";
+      import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
+      import {
+        getAuth, initializeAuth, onAuthStateChanged,
+        browserLocalPersistence, indexedDBLocalPersistence, browserSessionPersistence,
+      } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+
+      const ADMIN_UID = String(cfg.ADMIN_UID || "");
+      const app = initializeApp(cfg.firebaseConfig);
+      // Сесія входу — там само, де її тримає головна (localStorage)
+      let auth;
+      try {
+        auth = initializeAuth(app, {
+          persistence: [browserLocalPersistence, indexedDBLocalPersistence, browserSessionPersistence],
+        });
+      } catch (e) {
+        auth = getAuth(app);
+      }
+
+      const deny = () => {
+        document.querySelector("body > .container")?.remove();
+        document.getElementById("vy404").hidden = false;
+        document.documentElement.classList.remove("vy-gate");
+      };
+
+      onAuthStateChanged(auth, (user) => {
+        clearTimeout(window.__vyGateTimer);
+        const owner = !!user && (!ADMIN_UID || user.uid === ADMIN_UID);
+        if (!owner) { deny(); return; }
+        document.getElementById("vy404")?.remove();
+        document.documentElement.classList.remove("vy-gate");
       });
     </script>
   </body>
