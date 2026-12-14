@@ -25,6 +25,12 @@ import {
   browserLocalPersistence, indexedDBLocalPersistence, browserSessionPersistence,
 } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
 
+// Власник — акаунт з ADMIN_UID (firebase-config.js); інший акаунт проєкту бачить те саме, що гість.
+// Через простір імен: старий firebase-config.js без ADMIN_UID не ламає сторінку.
+import * as _cfgNs from "../firebase-config.js";
+const _ADMIN_UID = String(_cfgNs.ADMIN_UID || "");
+const _isOwner = (u) => !!u && (!_ADMIN_UID || u.uid === _ADMIN_UID);
+
 const app = initializeApp(firebaseConfig);
 // Офлайн-пам'ять бази; інкогніто чи заблокований IndexedDB — без неї (як в app.js)
 let db;
@@ -317,7 +323,7 @@ themeBtn.addEventListener("click", () => {
 // Слухач входу підключається в самому кінці файлу (див. СТАРТ), коли все вже оголошено.
 
 function onAuth(user) {
-  isAdmin = !!user;
+  isAdmin = _isOwner(user);
   $("fundLocked").hidden = isAdmin;
   $("fundApp").hidden = !isAdmin;
   if (isAdmin) start();
