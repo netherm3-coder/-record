@@ -1,73 +1,60 @@
 <!doctype html>
-<html lang="uk">
+<html lang="uk" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#000000" />
     <title>Відвідувачі</title>
     <link rel="icon" type="image/svg+xml" href="../assets/icon.svg" />
-    <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;800&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="../style.css" />
+    <link rel="icon" type="image/png" sizes="192x192" href="../assets/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="1024x1024" href="../assets/icon-1024.png" />
+    <script>
+      // Тема — до першого малювання, щоб світла не блимала темною
+      try {
+        if (localStorage.getItem("workoutTheme") === "light") {
+          document.documentElement.setAttribute("data-theme", "light");
+          document.querySelector('meta[name="theme-color"]').setAttribute("content", "#ffffff");
+        }
+      } catch (e) {}
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="../design.css" />
     <link rel="stylesheet" href="visitors.css" />
   </head>
   <body>
-    <div class="container">
-      <div class="vis-header">
-        <a href="../index.html" class="vis-back">← Назад</a>
-        <h1 class="vis-title">Відвідувачі</h1>
-        <button id="themeToggle" class="theme-btn" aria-label="Тема">☀️</button>
+    <header class="appbar">
+      <a href="../index.html" class="icon-btn" aria-label="На головну">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6" /></svg>
+      </a>
+      <h1 class="appbar-title">Відвідувачі</h1>
+      <button type="button" id="themeToggle" class="icon-btn" aria-label="Світла тема"></button>
+    </header>
+    <div id="status" class="status" role="status">Перевірка доступу…</div>
+
+    <!-- Лише для власника -->
+    <main id="visContent" class="page vis-page" hidden>
+      <div class="pills" id="visPeriods" role="group" aria-label="Період">
+        <button type="button" class="pill" data-p="today">Сьогодні</button>
+        <button type="button" class="pill active" data-p="week" aria-pressed="true">7 днів</button>
+        <button type="button" class="pill" data-p="month">30 днів</button>
+        <button type="button" class="pill" data-p="all">Усі</button>
       </div>
+      <div id="visHero" class="hero" aria-live="polite"></div>
+      <div id="visList"></div>
+      <button type="button" id="visClearAll" class="btn btn-danger btn-block clear-btn" hidden>Очистити журнал</button>
+    </main>
 
-      <div id="status" class="status-bar">Перевірка доступу...</div>
-
-      <!-- 404 -->
-      <div id="vis404" class="vis-404">
-        <div class="vis-404-code">404</div>
-        <div class="vis-404-msg">Not Found</div>
-      </div>
-
-      <!-- CONTENT (тільки для адміна) -->
-      <div id="visContent" class="vis-content">
-        <!-- STATS -->
-        <div class="card vis-stats-card">
-          <div class="vis-stats-grid">
-            <div class="vis-stat">
-              <div class="vis-stat-num" id="visTotal">—</div>
-              <div class="vis-stat-lbl">всього</div>
-            </div>
-            <div class="vis-stat">
-              <div class="vis-stat-num" id="visToday">—</div>
-              <div class="vis-stat-lbl">сьогодні</div>
-            </div>
-            <div class="vis-stat">
-              <div class="vis-stat-num" id="visWeek">—</div>
-              <div class="vis-stat-lbl">за тиждень</div>
-            </div>
-            <div class="vis-stat">
-              <div class="vis-stat-num" id="visUnique">—</div>
-              <div class="vis-stat-lbl">пристроїв</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- FILTERS -->
-        <div class="vis-filters">
-          <button class="vis-filter active" data-filter="all">Всі</button>
-          <button class="vis-filter" data-filter="today">Сьогодні</button>
-          <button class="vis-filter" data-filter="week">Тиждень</button>
-          <button class="vis-filter" data-filter="month">Місяць</button>
-        </div>
-
-        <!-- CLEAR ALL -->
-        <button id="visClearAll" class="vis-clear-btn">
-          🗑️ Очистити всі записи
-        </button>
-
-        <!-- LIST -->
-        <div class="section-title">Журнал відвідувань</div>
-        <div id="visList" class="vis-list"></div>
-        <div id="visEmpty" class="empty-state vis-hidden">Немає записів</div>
-      </div>
+    <div id="vis404" class="vis-404" hidden>
+      <div class="vis-404-code">404</div>
+      <div class="vis-404-msg">Сторінку не знайдено</div>
     </div>
+
+    <!-- Нижні панелі будує visitors.js: картка відвідувача, підтвердження очищення -->
+    <div id="visScrim" class="scrim"></div>
+    <div id="visSheets"></div>
 
     <script type="module" src="visitors.js"></script>
   </body>

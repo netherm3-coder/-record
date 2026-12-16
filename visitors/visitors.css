@@ -1,257 +1,75 @@
-.vis-header {
+/* ================================================================
+   Відвідувачі — розкладка сторінки поверх design.css
+   ================================================================ */
+
+.vis-page { padding-bottom: calc(32px + var(--safe-b)); }
+.vis-page .pills { margin-top: 4px; }
+
+/* ---------- 404 для чужих ---------- */
+.vis-404 { padding-top: 24vh; text-align: center; color: var(--text-3); }
+.vis-404-code { font-size: 72px; font-weight: 700; line-height: 1; letter-spacing: -0.03em; }
+.vis-404-msg { margin-top: 8px; font-size: 15px; }
+
+/* ---------- Підсумок за період ---------- */
+.hero { padding: 14px 0; }
+.hero:empty { display: none; }
+.hero-label { font-size: 13px; color: var(--text-2); }
+.hero-value { margin-top: 2px; font-size: 36px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.hero-unit { font-size: 22px; font-weight: 600; color: var(--text-2); letter-spacing: 0; }
+.hero-sub { margin-top: 4px; font-size: 13px; color: var(--text-2); }
+
+/* ---------- Журнал по днях ---------- */
+.day { margin-top: 16px; }
+.day:first-child { margin-top: 4px; }
+.day-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 0 2px 6px; }
+.day-name { font-size: 13px; font-weight: 600; color: var(--text-2); }
+.day-count { font-size: 13px; color: var(--text-3); font-variant-numeric: tabular-nums; }
+.rows { background: var(--surface); border-radius: var(--r-l); overflow: hidden; }
+.row {
+  width: 100%;
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
-  margin-bottom: 20px;
-  padding: 10px;
+  min-height: 60px;
+  padding: 10px var(--pad);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
 }
+.row + .row { border-top: 1px solid var(--line); }
+.row:active { background: var(--surface-2); }
+.row-time { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.row-main { min-width: 0; display: flex; flex-direction: column; }
+.row-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-title.muted { font-weight: 500; color: var(--text-2); }
+.row-sub { font-size: 13px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-right { text-align: right; font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-2); white-space: nowrap; }
+.row-right.new { color: var(--up); }
+.more-btn { margin-top: 14px; }
+.clear-btn { margin-top: 24px; }
 
-.vis-back {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  background: var(--card-bg);
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-  padding: 8px 14px;
-  border-radius: 12px;
-  font-size: 0.85rem;
-  font-weight: 800;
-  text-decoration: none;
-  transition: var(--transition);
-  justify-self: start;
+/* ---------- Нижні панелі ---------- */
+.sheet { outline: none; }
+.sheet.tall { max-height: 90vh; max-height: 90dvh; }
+.sheet .sheet-body { flex: 1; min-height: 0; }
+.sheet-sub { margin-top: 2px; font-size: 13px; color: var(--text-2); }
+.sheet-msg { margin-top: 6px; font-size: 15px; line-height: 1.45; }
+.choice { display: grid; gap: 8px; margin-top: 16px; }
+.meta { margin: 8px 0 4px; }
+.meta > div { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; padding: 6px 0; border-top: 1px solid var(--line); }
+.meta > div:first-child { border-top: 0; }
+.meta dt { flex: none; font-size: 14px; color: var(--text-2); }
+.meta dd { margin: 0; min-width: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ua {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: var(--r-m);
+  background: var(--surface-2);
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
 }
-.vis-back:hover {
-  border-color: var(--accent);
-  color: var(--text-main);
-}
-
-.vis-title {
-  font-size: 1.4rem;
-  font-weight: 800;
-  color: var(--text-main);
-  margin: 0;
-  text-align: center;
-  white-space: nowrap;
-  user-select: none;
-  pointer-events: none;
-}
-
-/* 404 */
-.vis-404 {
-  display: none;
-  text-align: center;
-  padding-top: 25vh;
-}
-.vis-404.visible {
-  display: block;
-}
-.vis-404-code {
-  font-size: 5rem;
-  font-weight: 800;
-  color: rgba(255, 255, 255, 0.15);
-  line-height: 1;
-}
-.vis-404-msg {
-  color: rgba(255, 255, 255, 0.15);
-  font-size: 1rem;
-  margin-top: 8px;
-}
-
-/* CONTENT */
-.vis-content {
-  display: none;
-}
-.vis-content.visible {
-  display: block;
-}
-
-/* STATS */
-.vis-stats-card {
-  background: linear-gradient(135deg, rgba(99, 102, 241, 0.1), rgba(99, 102, 241, 0.02));
-  border: 1px solid rgba(99, 102, 241, 0.25);
-  padding: 16px;
-}
-.vis-stats-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr 1fr 1fr;
-  gap: 8px;
-}
-.vis-stat {
-  background: rgba(0, 0, 0, 0.2);
-  border-radius: 10px;
-  padding: 12px 6px;
-  text-align: center;
-  border: 1px solid var(--border);
-}
-.vis-stat-num {
-  font-size: 1.4rem;
-  font-weight: 900;
-  color: var(--accent);
-  line-height: 1;
-}
-.vis-stat-lbl {
-  font-size: 0.6rem;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-top: 4px;
-  font-weight: 700;
-}
-
-/* FILTERS */
-.vis-filters {
-  display: flex;
-  gap: 6px;
-  margin-bottom: 16px;
-  background: rgba(255, 255, 255, 0.04);
-  padding: 4px;
-  border-radius: 10px;
-}
-.vis-filter {
-  flex: 1;
-  padding: 8px 0;
-  border: none;
-  background: none;
-  color: var(--text-muted);
-  font-size: 0.8rem;
-  font-weight: 700;
-  border-radius: 7px;
-  cursor: pointer;
-  font-family: inherit;
-  transition: all 0.2s;
-  -webkit-tap-highlight-color: transparent;
-}
-.vis-filter.active {
-  background: var(--accent);
-  color: white;
-}
-
-/* LIST */
-.vis-list {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.vis-item {
-  background: var(--card-bg);
-  padding: 12px 14px;
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  position: relative;
-}
-.vis-item.is-admin {
-  border-left: 3px solid var(--success);
-}
-.vis-item.is-mobile::before {
-  content: "📱";
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  font-size: 1rem;
-}
-.vis-item.is-desktop::before {
-  content: "🖥️";
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  font-size: 1rem;
-}
-
-.vis-item-time {
-  font-size: 0.75rem;
-  color: var(--text-muted);
-  font-weight: 700;
-  margin-bottom: 4px;
-}
-
-.vis-item-ip {
-  font-size: 1rem;
-  font-weight: 800;
-  color: var(--text-main);
-  font-family: 'Courier New', monospace;
-  margin-bottom: 4px;
-}
-
-.vis-item-location {
-  font-size: 0.8rem;
-  color: var(--accent);
-  margin-bottom: 6px;
-}
-
-.vis-item-tags {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 6px;
-}
-
-.vis-tag {
-  display: inline-block;
-  padding: 2px 8px;
-  border-radius: 6px;
-  font-size: 0.65rem;
-  font-weight: 800;
-  background: rgba(255, 255, 255, 0.06);
-  color: var(--text-muted);
-  border: 1px solid var(--border);
-}
-.vis-tag-admin {
-  background: rgba(16, 185, 129, 0.15);
-  color: var(--success);
-  border-color: rgba(16, 185, 129, 0.3);
-}
-.vis-tag-os { color: #38bdf8; }
-.vis-tag-browser { color: var(--highlight); }
-
-.vis-hidden {
-  display: none;
-}
-
-@media (max-width: 380px) {
-  .vis-stats-grid { grid-template-columns: 1fr 1fr; }
-}
-
-.vis-count-badge {
-  display: inline-block;
-  margin-left: 8px;
-  padding: 2px 10px;
-  background: linear-gradient(135deg, var(--accent), var(--highlight));
-  color: white;
-  border-radius: 12px;
-  font-size: 0.85rem;
-  font-weight: 900;
-  font-family: inherit;
-  vertical-align: middle;
-  box-shadow: 0 2px 8px rgba(99, 102, 241, 0.3);
-}
-
-/* Кнопка очищення */
-.vis-clear-btn {
-  width: 100%;
-  padding: 12px 16px;
-  margin-bottom: 16px;
-  border: 1px solid rgba(239, 68, 68, 0.4);
-  background: rgba(239, 68, 68, 0.08);
-  color: var(--danger, #ef4444);
-  font-size: 0.9rem;
-  font-weight: 800;
-  border-radius: 12px;
-  cursor: pointer;
-  font-family: inherit;
-  transition: all 0.2s;
-  -webkit-tap-highlight-color: transparent;
-}
-.vis-clear-btn:hover:not(:disabled) {
-  background: rgba(239, 68, 68, 0.16);
-  border-color: var(--danger, #ef4444);
-}
-.vis-clear-btn:active:not(:disabled) {
-  transform: scale(0.98);
-}
-.vis-clear-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
+.ua b { display: block; margin-bottom: 2px; font-weight: 600; }
