@@ -1,17 +1,19 @@
 // ================================================================
-//  shooting_module/shooting.js — Стрільба (облік боєприпасів)
-//  Firestore:
+//  shooting_module/shooting.js — Стрільба: журнал набоїв і гранат,
+//  статистика, довідник вогневої підготовки
+//  Firestore (структура та сама, що й раніше):
 //    shooting_logs  { date, weapon, caliber, ammo_type, count, timestamp, userId,
-//                     kind? }  kind: "grenade" — гранати (weapon = назва гранати,
-//                     ammo_type = тип, caliber порожній); без kind — набої
-//    shooting_specs { type: 'weapon'|'ammo'|'grenade', key, userId, updatedAt, ...fields }
+//                     createdAt, updatedAt?, kind? }  kind: "grenade" — гранати
+//                     (weapon = назва гранати, ammo_type = тип, caliber порожній);
+//                     без kind — набої
+//    shooting_specs { type: 'weapon'|'ammo'|'grenade', key, userId, updatedAt, ...поля ТТХ }
 // ================================================================
 
 import { firebaseConfig } from "../firebase-config.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
 import {
-  getFirestore, collection, addDoc, updateDoc, setDoc, onSnapshot,
-  query, orderBy, deleteDoc, doc, limit, deleteField,
+  collection, doc, setDoc, updateDoc, deleteDoc, onSnapshot,
+  query, orderBy, limit, deleteField,
   initializeFirestore, persistentLocalCache,
 } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
 import {
@@ -43,21 +45,51 @@ try {
   auth = getAuth(app);
 }
 
-// THEME
-const themeBtn = document.getElementById("themeToggle");
-const savedTheme = localStorage.getItem("workoutTheme") || "dark";
-document.documentElement.setAttribute("data-theme", savedTheme);
-themeBtn.innerText = savedTheme === "dark" ? "☀️" : "🌙";
+const $ = (id) => document.getElementById(id);
+
+// ================================================================
+//  ТЕМА — ключ «workoutTheme» спільний з усіма сторінками
+// ================================================================
+const themeBtn = $("themeToggle");
+const THEME_ICON = {
+  sun: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4"/></svg>',
+  moon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.6A8 8 0 1 1 9.4 4a6.4 6.4 0 0 0 10.6 10.6z"/></svg>',
+};
+function _applyTheme(theme) {
+  const dark = theme !== "light";
+  document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+  themeBtn.innerHTML = dark ? THEME_ICON.sun : THEME_ICON.moon;
+  themeBtn.setAttribute("aria-label", dark ? "Світла тема" : "Темна тема");
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#000000" : "#ffffff");
+}
+_applyTheme(localStorage.getItem("workoutTheme") === "light" ? "light" : "dark");
 themeBtn.addEventListener("click", () => {
-  const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
-  document.documentElement.setAttribute("data-theme", next);
+  const next = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
   localStorage.setItem("workoutTheme", next);
-  themeBtn.innerText = next === "dark" ? "☀️" : "🌙";
+  _applyTheme(next);
 });
 
 // ================================================================
-//  ПОЛЯ ТТХ — визначення структури (без готових значень).
-//  Всі значення користувач вводить сам через форму редагування ТТХ.
+//  РЯДОК СТАНУ під шапкою
+// ================================================================
+const _statusEl = $("status");
+let _pending = false;     // є записи, які ще не дійшли до хмари
+function _setStatus(text, kind) {
+  _statusEl.textContent = text;
+  _statusEl.className = "status" + (kind ? " status-" + kind : "");
+}
+function _statusIdle() {
+  if (_loadErr) _setStatus("Немає доступу до журналу — перевір правила Firestore", "err");
+  else if (navigator.onLine === false) _setStatus("Офлайн — синхронізується, коли буде мережа", "warn");
+  else if (!_loaded) _setStatus("Завантаження журналу…", "");
+  else if (_pending) _setStatus("Синхронізація…", "");
+  else _setStatus("Синхронізовано", "ok");
+}
+window.addEventListener("online", () => { if (_started) _statusIdle(); });
+window.addEventListener("offline", () => { if (_started) _statusIdle(); });
+
+// ================================================================
+//  ПОЛЯ ТТХ — структура; значення вводиш сам або береш із довідника
 // ================================================================
 const WEAPON_TTX_FIELDS = [
   ["caliber_mm", "Калібр, мм"],
@@ -72,16 +104,16 @@ const WEAPON_TTX_FIELDS = [
 ];
 const AMMO_TTX_FIELDS = [
   ["bullet_diameter_mm", "Діаметр кулі, мм"],
-  ["cartridge_mass_g", "Маса патрону, г"],
+  ["cartridge_mass_g", "Маса патрона, г"],
   ["bullet_mass_g", "Маса кулі, г"],
   ["powder_mass_g", "Маса порохового заряду, г"],
-  ["v0_ms", "V0, м/с"],
-  ["e0_j", "E0, Дж"],
+  ["v0_ms", "Початкова швидкість, м/с"],
+  ["e0_j", "Дульна енергія, Дж"],
 ];
 const GRENADE_TTX_FIELDS = [
   ["mass_g", "Маса гранати, г"],
   ["explosive_g", "Маса вибухової речовини, г"],
-  ["lethal_radius_m", "Радіус вбивчої дії, м"],
+  ["lethal_radius_m", "Радіус убійної дії, м"],
   ["throw_range_m", "Дальність кидка, м"],
   ["fuse_delay_s", "Час горіння запалу, с"],
 ];
@@ -90,35 +122,29 @@ function _ttxFields(kind) {
   if (kind === "grenade") return GRENADE_TTX_FIELDS;
   return AMMO_TTX_FIELDS;
 }
+// «Темп стрільби, постр/хв» → ["Темп стрільби", "постр/хв"]
+function _splitLabel(label) {
+  const i = label.lastIndexOf(", ");
+  return i > 0 ? [label.slice(0, i), label.slice(i + 2)] : [label, ""];
+}
 
 // ================================================================
 //  ХЕЛПЕРИ
 // ================================================================
 function _norm(s) { return String(s || "").trim().toLowerCase(); }
 function _esc(s) {
-  return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
-function _escAttr(s) { return _esc(s).replace(/"/g, "&quot;"); }
-function _fmtDate(iso) {
-  const parts = String(iso).split("-");
-  return parts.length === 3 ? parts[2] + "." + parts[1] + "." + parts[0] : iso;
+// Калібр для групування: «5.45x39» і «5,45×39» — один калібр
+function _calKey(c) {
+  return String(c || "").toLowerCase().replace(/\s+/g, "").replace(/[xх*]/g, "×").replace(/\./g, ",");
 }
-function _todayLocal() {
-  const d = new Date();
-  const local = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
-  return local.toISOString().slice(0, 10);
-}
-function _specDocId(type, key) {
-  const clean = String(key).trim().toLowerCase()
-    .replace(/[×x]/g, "x")
-    .replace(/[^a-zа-яёіїєґ0-9]+/gi, "_")
-    .replace(/^_+|_+$/g, "");
-  return type + "__" + clean;
-}
-// Запис про гранати (решта — набої, зокрема всі старі записи без kind)
-function _isGrenade(s) { return !!s && s.kind === "grenade"; }
-function _kindOf(s) { return _isGrenade(s) ? "grenade" : "rounds"; }
-function _sumCount(list) { return list.reduce((s, x) => s + (parseInt(x.count) || 0), 0); }
+const _n = (s) => parseInt(s && s.count, 10) || 0;
+function _sumCount(list) { return list.reduce((a, x) => a + _n(x), 0); }
+// 1 234 — тонкий нерозривний пробіл між тисячами
+function _nf(n) { return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " "); }
+// Число з ТТХ: 5.45 → «5,45»
+function _numText(v) { return String(v).replace(".", ","); }
 // 1 граната, 2 гранати, 5 гранат
 function _plural(n, forms) {
   const a = Math.abs(n) % 100;
@@ -128,11 +154,70 @@ function _plural(n, forms) {
   if (b > 1 && b < 5) return forms[1];
   return forms[2];
 }
+const F_ROUND = ["набій", "набої", "набоїв"];
+const F_GREN = ["граната", "гранати", "гранат"];
+const F_SHOOT = ["стрільба", "стрільби", "стрільб"];
+const F_THROW = ["метання", "метання", "метань"];
+const _cnt = (n, forms) => _nf(n) + " " + _plural(n, forms);
+
+function _todayLocal() {
+  const d = new Date();
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}
+function _shiftIso(iso, days) {
+  const d = new Date(iso + "T12:00:00");
+  d.setDate(d.getDate() + days);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+}
+const _validIso = (iso) => /^\d{4}-\d{2}-\d{2}$/.test(String(iso || ""));
+const MONTHS = ["Січень", "Лютий", "Березень", "Квітень", "Травень", "Червень", "Липень", "Серпень", "Вересень", "Жовтень", "Листопад", "Грудень"];
+const MONTHS_GEN = ["січня", "лютого", "березня", "квітня", "травня", "червня", "липня", "серпня", "вересня", "жовтня", "листопада", "грудня"];
+const WD = ["нд", "пн", "вт", "ср", "чт", "пт", "сб"];
+const WD_FULL = ["неділя", "понеділок", "вівторок", "середа", "четвер", "пʼятниця", "субота"];
+const _thisYear = () => new Date().getFullYear();
+// «12 грудня» (рік — лише не поточний)
+function _dayMonth(iso) {
+  if (!_validIso(iso)) return String(iso || "—");
+  const [y, m, d] = iso.split("-").map(Number);
+  return d + " " + MONTHS_GEN[m - 1] + (y !== _thisYear() ? " " + y : "");
+}
+// «12 грудня, субота»
+function _dayTitle(iso) {
+  if (!_validIso(iso)) return "Без дати";
+  return _dayMonth(iso) + ", " + WD_FULL[new Date(iso + "T12:00:00").getDay()];
+}
+function _specDocId(type, key) {
+  const clean = String(key).trim().toLowerCase()
+    .replace(/[×x]/g, "x")
+    .replace(/[^a-zа-яёіїєґ0-9]+/gi, "_")
+    .replace(/^_+|_+$/g, "");
+  return type + "__" + clean;
+}
+// Запис про гранати (решта — набої, зокрема всі старі записи без kind)
+function _isG(s) { return !!s && s.kind === "grenade"; }
+function _kindOf(s) { return _isG(s) ? "grenade" : "rounds"; }
+// Найчастіше написання серед записів (для назви групи)
+function _mostCommon(values) {
+  const m = new Map();
+  values.forEach((v) => { if (v) m.set(v, (m.get(v) || 0) + 1); });
+  let best = "", bestN = 0;
+  m.forEach((n, v) => { if (n > bestN) { best = v; bestN = n; } });
+  return best;
+}
+const ICONS = {
+  close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  chev: '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
+  back: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>',
+  search: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>',
+};
+const _closeBtn = '<button type="button" class="icon-btn" data-close aria-label="Закрити">' + ICONS.close + "</button>";
 
 // ================================================================
-//  АВТОПІДБІР СИЛУЕТУ ЗБРОЇ ПО КЛЮЧОВИХ СЛОВАХ
+//  СИЛУЕТИ ЗБРОЇ ЗА КЛЮЧОВИМИ СЛОВАМИ
 //  Порядок важливий: більш специфічні ключі — раніше.
-//  Файли: assets/weapons/<name>.png  (fallback — musket_flint)
+//  Файли: assets/weapons/<name>.png. Невідома назва — без силуету.
+//  Ключі з 1–2 літер шукаються лише на початку слова, щоб «ак»
+//  не знаходився всередині «Макаров».
 // ================================================================
 const WEAPON_ICON_RULES = [
   // Пістолети-кулемети
@@ -163,7 +248,7 @@ const WEAPON_ICON_RULES = [
   // АК-родина
   [["аксу", "акс-74у", "aksu", "аксу-74"], "aks"],
   [["ак-74", "ак74", "ak-74", "ak74", "ак-12", "ак12", "акс"], "ak"],
-  [["ак-47", "ак47", "ak-47", "ak47", "акм", "akm", "ак ", "ак"], "ak"],
+  [["ак-47", "ак47", "ak-47", "ak47", "акм", "akm", "ак"], "ak"],
   // AR-родина
   [["mk556", "мк556", "мк-556", "mk-556", "mk 556", "мк 556",
     "zbroyar", "збройяр", "збро'яр", "z-15", "z15", "форт-221", "форт221",
@@ -190,461 +275,523 @@ const WEAPON_ICON_RULES = [
 
 function _weaponIcon(weaponName) {
   const n = _norm(weaponName);
-  if (!n) return "musket_flint";
+  if (!n) return "";
   for (const [keys, icon] of WEAPON_ICON_RULES) {
-    for (const k of keys) {
-      if (n.includes(k.trim())) return icon;
+    for (const raw of keys) {
+      const k = raw.trim();
+      if (k.length <= 2) {
+        const i = n.indexOf(k);
+        if (i === -1) continue;
+        // лише з початку слова: перед ключем — початок рядка або не літера/цифра
+        let at = i, hit = false;
+        while (at !== -1) {
+          if (at === 0 || !/[\p{L}\d]/u.test(n[at - 1])) { hit = true; break; }
+          at = n.indexOf(k, at + 1);
+        }
+        if (hit) return icon;
+      } else if (n.includes(k)) {
+        return icon;
+      }
     }
   }
-  return "musket_flint"; // fallback — мушкет
+  return "";
 }
-
-// Силует для запису: у гранат — свій значок, у зброї — за назвою
 const GRENADE_ICON = "../assets/gear/grenade.png";
-function _iconSrc(name, grenade) {
-  return grenade ? GRENADE_ICON : "../assets/weapons/" + _weaponIcon(name) + ".png";
+function _silUrl(name, grenade) {
+  if (grenade) return GRENADE_ICON;
+  const icon = _weaponIcon(name);
+  return icon ? "../assets/weapons/" + icon + ".png" : "";
 }
-function _iconImg(cls, name, grenade) {
-  return '<img class="' + cls + (grenade ? " sh-icon-grenade" : "") + '" src="' + _iconSrc(name, grenade) + '" alt="" ' +
-    'onerror="this.onerror=null;this.src=\'../assets/weapons/musket_flint.png\'" />';
+function _silStyle(url) {
+  return url ? "-webkit-mask-image:url(" + url + ");mask-image:url(" + url + ")" : "";
+}
+function _silHtml(name, grenade) {
+  const url = _silUrl(name, grenade);
+  return url
+    ? '<span class="sil' + (grenade ? " sil-g" : "") + '" style="' + _silStyle(url) + '" aria-hidden="true"></span>'
+    : '<span class="sil sil-none" aria-hidden="true"></span>';
 }
 
 // ================================================================
 //  СТАН
 // ================================================================
-let _allShots = [];
-let _specsCache = { weapon: {}, ammo: {}, grenade: {} };
-let _editingId = null;
-let _activeSubTab = "main";
+let _uid = "";
+let _started = false;
+let _all = [];               // записи журналу, новіші перші
+let _loaded = false;
+let _loadErr = false;
+let _specs = { weapon: {}, ammo: {}, grenade: {} };
+let _tab = "journal";
+let _jLimit = 60;            // скільки рядків журналу показано
+let _flashId = "";           // щойно записаний рядок — підсвітити
 let _statsDirty = true;
-let _scrollToEndOnNextRender = false;
-let _formKind = "rounds";                       // що зараз записує форма
-let _lastEntry = { rounds: null, grenade: null }; // для «Повторити» — окремо
 
-// Довідник (вантажиться з reference.js при першому відкритті вкладки)
-let _ref = null;          // [{ id, section, title, subtitle, blocks }]
-let _ammoLoad = {};       // назва зброї -> боєкомплект
-let _refLoading = false;
-let _refView = { doc: null, query: "", focus: -1 };
-let _refSheetInited = false;
-let _weaponIndex = [];    // зразки зброї з таблиць довідника
-let _grenadeIndex = [];   // ручні гранати з таблиці довідника
-let _calibers = [];       // калібри з документів
+// Довідник (вантажиться з reference.js у фоні й при першому відкритті вкладки)
+let _ref = null;             // [{ id, section, title, subtitle, blocks }]
+let _ammoLoad = {};          // назва зброї -> боєкомплект
+let _refLoading = null;
+let _rv = { doc: null, query: "", focus: -1 };
+let _refBuilt = false;
+let _weaponIndex = [];       // зразки зброї з таблиць довідника
+let _grenadeIndex = [];      // ручні гранати з таблиці довідника
+let _calibers = [];          // калібри з документів
 
 // ================================================================
-//  AUTH GATE
+//  ДОСТУП
 // ================================================================
 onAuthStateChanged(auth, (user) => {
-  const status = document.getElementById("status");
-  const content = document.getElementById("shContent");
-  const not404 = document.getElementById("sh404");
-
   if (!_isOwner(user)) {
-    content.classList.remove("visible");
-    not404.classList.add("visible");
-    status.style.display = "none";
+    _closeAllSheets();
+    $("shContent").hidden = true;
+    $("shFoot").hidden = true;
+    $("sh404").hidden = false;
+    _statusEl.hidden = true;
+    themeBtn.hidden = true;
     return;
   }
-
-  not404.classList.remove("visible");
-  content.classList.add("visible");
-  status.innerText = "Завантаження журналу...";
-
-  _initForm();
-  _initSubTabs();
-  _initTtxModal();
-  _initBackgroundPicker();
-  _listenShootingLogs();
-  _listenShootingSpecs();
-
-  // Довідник у фоні: з нього беруться підказки назв зброї та калібрів
+  $("sh404").hidden = true;
+  _statusEl.hidden = false;
+  themeBtn.hidden = false;
+  $("shContent").hidden = false;
+  _syncFoot();
+  if (_started) return;
+  _started = true;
+  _uid = user.uid;
+  _statusIdle();
+  _bindUi();
+  _renderJournal();
+  _listenLogs();
+  _listenSpecs();
+  // Довідник у фоні: з нього беруться підказки назв зброї й калібрів і боєкомплект
   setTimeout(() => {
-    _loadRef().then(() => _rebuildDatalists()).catch(() => {});
+    _loadRef().then(() => {
+      _rebuildDatalists();
+      _statsDirty = true;
+      if (_tab === "stats") _renderStats();
+    }).catch(() => {});
   }, 800);
 });
 
-// ================================================================
-//  ФОНИ СТОРІНКИ
-//  ЯК ДОДАТИ НОВИЙ ФОН:
-//    1) поклади файл у assets/camo/  (напр. assets/camo/mm14.jpg)
-//    2) додай сюди рядок: { id: "mm14", name: "ММ-14", file: "../assets/camo/mm14.jpg" }
-//  Більше нічого міняти не треба — з'явиться у списку автоматично.
-// ================================================================
-const BACKGROUNDS = [
-  { id: "none", name: "Без фону",     file: null },
-  { id: "camo", name: "Піксель",      file: "../assets/camo/camo.jpg" },
-];
-
-function _initBackgroundPicker() {
-  const sel = document.getElementById("shBgSelect");
-  if (!sel) return;
-
-  sel.innerHTML = BACKGROUNDS
-    .map((b) => '<option value="' + b.id + '">' + _esc(b.name) + '</option>')
-    .join("");
-
-  const saved = localStorage.getItem("shBgChoice") || "none";
-  sel.value = BACKGROUNDS.some((b) => b.id === saved) ? saved : "none";
-  _applyBackground(sel.value);
-
-  sel.addEventListener("change", () => {
-    localStorage.setItem("shBgChoice", sel.value);
-    _applyBackground(sel.value);
+function _bindUi() {
+  document.querySelectorAll(".tabs .tab").forEach((b) => b.addEventListener("click", () => _switchTab(b.dataset.tab)));
+  $("shAddBtn").addEventListener("click", () => _openForm(null));
+  $("panelJournal").addEventListener("click", _onJournalClick);
+  $("panelStats").addEventListener("click", _onStatsClick);
+  $("shScrim").addEventListener("click", () => _closeSheet());
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && _sheets.length) { e.preventDefault(); _closeSheet(); }
   });
-}
-
-function _applyBackground(id) {
-  const bg = BACKGROUNDS.find((b) => b.id === id) || BACKGROUNDS[0];
-  const root = document.documentElement;
-  if (!bg.file) {
-    root.classList.remove("sh-bg-on");
-    root.style.removeProperty("--sh-bg-url");
-  } else {
-    root.style.setProperty("--sh-bg-url", 'url("' + bg.file + '")');
-    root.classList.add("sh-bg-on");
-  }
+  window.addEventListener("popstate", _onPop);
 }
 
 // ================================================================
-//  ІНІЦІАЛІЗАЦІЯ ФОРМИ
+//  ВКЛАДКИ
 // ================================================================
-function _initForm() {
-  const dateEl = document.getElementById("shDate");
-  if (!dateEl.value) dateEl.value = _todayLocal();
-
-  const weaponEl = document.getElementById("shWeapon");
-  weaponEl.addEventListener("input", _onWeaponChange);
-  weaponEl.addEventListener("change", _onWeaponChange);
-
-  document.getElementById("shSaveBtn").addEventListener("click", _handleSave);
-  document.getElementById("shCancelEditBtn").addEventListener("click", _cancelEdit);
-
-  // Набої / Гранати. Уже введене не стирається: якщо почав писати DM51
-  // як набої — просто перемикаєш на «Гранати».
-  document.querySelectorAll(".sh-kind-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      if (btn.dataset.kind !== _formKind) _setFormKind(btn.dataset.kind);
-    });
-  });
-
-  // Enter веде до наступного поля, а в останньому — зберігає.
-  // У гранат калібру немає — його пропускаємо.
-  const chain = () => _formKind === "grenade"
-    ? ["shWeapon", "shAmmoType", "shCount"]
-    : ["shWeapon", "shCaliber", "shAmmoType", "shCount"];
-  ["shWeapon", "shCaliber", "shAmmoType", "shCount"].forEach((id) => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.addEventListener("keydown", (e) => {
-      if (e.key !== "Enter") return;
-      e.preventDefault();
-      const c = chain();
-      const i = c.indexOf(id);
-      if (i === -1 || i === c.length - 1) _handleSave();
-      else document.getElementById(c[i + 1])?.focus();
-    });
-  });
-
-  _setFormKind(_formKind);
-}
-
-// Підписи, підказки й списки автодоповнення під тип запису
-const KIND_UI = {
-  rounds: {
-    weapon: "Зброя", weaponPh: "Напр. АКМ", weaponList: "shWeaponList",
-    ammo: "Тип набою", ammoPh: "ПС / M855", ammoList: "shAmmoList",
-  },
-  grenade: {
-    weapon: "Граната", weaponPh: "Напр. DM51 A3", weaponList: "shGrenadeList",
-    ammo: "Тип гранати", ammoPh: "Бойова / навчальна", ammoList: "shGrenadeTypeList",
-  },
-};
-
-function _setFormKind(kind) {
-  _formKind = kind === "grenade" ? "grenade" : "rounds";
-  const ui = KIND_UI[_formKind];
-  const card = document.querySelector(".sh-form-card");
-  if (card) card.classList.toggle("sh-mode-grenade", _formKind === "grenade");
-  document.querySelectorAll(".sh-kind-btn").forEach((b) => {
-    const on = b.dataset.kind === _formKind;
+function _switchTab(tab) {
+  if (tab === _tab) return;
+  _tab = tab;
+  document.querySelectorAll(".tabs .tab").forEach((b) => {
+    const on = b.dataset.tab === tab;
     b.classList.toggle("active", on);
-    b.setAttribute("aria-pressed", on ? "true" : "false");
+    b.setAttribute("aria-selected", on ? "true" : "false");
   });
-  const weaponEl = document.getElementById("shWeapon");
-  const ammoEl = document.getElementById("shAmmoType");
-  document.getElementById("shWeaponLabel").textContent = ui.weapon;
-  document.getElementById("shAmmoLabel").textContent = ui.ammo;
-  weaponEl.placeholder = ui.weaponPh;
-  weaponEl.setAttribute("list", ui.weaponList);
-  ammoEl.placeholder = ui.ammoPh;
-  ammoEl.setAttribute("list", ui.ammoList);
-  _updatePreview();
-  _updateRepeatBtn();
-}
-
-function _onWeaponChange() {
-  const weaponEl = document.getElementById("shWeapon");
-  if (_formKind !== "grenade") {
-    const suggestion = _suggestCaliber(weaponEl.value);
-    if (suggestion) document.getElementById("shCaliber").value = suggestion;
-  }
-  _updatePreview();
-}
-
-// Живе прев'ю силуету
-function _updatePreview() {
-  const prev = document.getElementById("shWeaponPreview");
-  if (!prev) return;
-  const name = document.getElementById("shWeapon").value;
-  const src = _iconSrc(name, _formKind === "grenade");
-  if (!prev.src.endsWith(src.replace("../", ""))) prev.src = src;
-  prev.classList.toggle("sh-preview-dim", !name.trim());
-}
-
-function _buildHistoryCaliberMap() {
-  const map = {};
-  _allShots.forEach((s) => {
-    if (_isGrenade(s)) return;
-    const norm = _norm(s.weapon);
-    if (norm && !map[norm] && s.caliber) map[norm] = s.caliber;
-  });
-  return map;
-}
-
-function _suggestCaliber(weaponName) {
-  const norm = _norm(weaponName);
-  if (!norm) return "";
-  const historyMap = _buildHistoryCaliberMap();
-  return historyMap[norm] || "";
-}
-
-// ================================================================
-//  ПІДВКЛАДКИ
-// ================================================================
-function _initSubTabs() {
-  document.querySelectorAll(".sh-subtab").forEach((btn) => {
-    btn.addEventListener("click", () => _switchSubTab(btn.dataset.subtab));
-  });
-}
-
-function _switchSubTab(tab) {
-  _activeSubTab = tab;
-  document.querySelectorAll(".sh-subtab").forEach((b) => b.classList.toggle("active", b.dataset.subtab === tab));
-  document.getElementById("shPanelMain").classList.toggle("active", tab === "main");
-  document.getElementById("shPanelStats").classList.toggle("active", tab === "stats");
-  const refPanel = document.getElementById("shPanelRef");
-  if (refPanel) refPanel.classList.toggle("active", tab === "ref");
-  // На довіднику вибір фону лише заважає — ховаємо
-  const bgRow = document.querySelector(".sh-bg-row");
-  if (bgRow) bgRow.style.display = tab === "ref" ? "none" : "";
-
-  if (tab === "stats" && _statsDirty) {
-    _renderStatsPanel();
-    _statsDirty = false;
-  }
-  if (tab === "stats" && !_ref) {
-    // Боєкомплект для статистики лежить у довіднику — тягнемо його у фоні
-    _loadRef().then(() => { if (_activeSubTab === "stats") _renderStatsPanel(); }).catch(() => {});
+  $("panelJournal").hidden = tab !== "journal";
+  $("panelStats").hidden = tab !== "stats";
+  $("panelRef").hidden = tab !== "ref";
+  _syncFoot();
+  window.scrollTo(0, 0);
+  if (tab === "stats") {
+    if (_statsDirty) _renderStats();
+    if (!_ref) _loadRef().then(() => { _statsDirty = true; if (_tab === "stats") _renderStats(); }).catch(() => {});
   }
   if (tab === "ref") _openRefTab();
+}
+
+// «Записати» — на журналі й статистиці; у довіднику лише заважає
+function _syncFoot() {
+  const show = !$("shContent").hidden && _tab !== "ref";
+  $("shFoot").hidden = !show;
+  document.body.classList.toggle("sh-has-foot", show);
 }
 
 // ================================================================
 //  FIRESTORE: ПІДПИСКИ
 // ================================================================
-function _listenShootingLogs() {
-  const uid = auth.currentUser.uid;
+function _listenLogs() {
   const q = query(collection(db, "shooting_logs"), orderBy("timestamp", "desc"), limit(3000));
-  onSnapshot(q, (snap) => {
-    _allShots = snap.docs
+  onSnapshot(q, { includeMetadataChanges: true }, (snap) => {
+    _pending = !!(snap.metadata && snap.metadata.hasPendingWrites);
+    _all = snap.docs
       .map((d) => Object.assign({ id: d.id }, d.data()))
-      .filter((s) => s.userId === uid);
-
-    _renderList();
-    _rebuildDatalists();
-    _updateRepeatBtn();
+      .filter((s) => s.userId === _uid);
+    _loaded = true;
+    _loadErr = false;
+    _renderJournal();
     _statsDirty = true;
-    if (_activeSubTab === "stats") { _renderStatsPanel(); _statsDirty = false; }
-
-    document.getElementById("status").innerText = "Хмара синхронізована";
+    if (_tab === "stats") _renderStats();
+    _rebuildDatalists();
+    _refreshSheets();
+    _statusIdle();
   }, () => {
-    document.getElementById("shList").innerHTML =
-      '<div class="sh-err">Помилка доступу. Перевір Firestore rules для shooting_logs</div>';
+    _loaded = true;
+    _loadErr = true;
+    _renderJournal();
+    _statsDirty = true;
+    if (_tab === "stats") _renderStats();
+    _statusIdle();
   });
 }
 
-function _listenShootingSpecs() {
-  const uid = auth.currentUser.uid;
+function _listenSpecs() {
   const q = query(collection(db, "shooting_specs"));
   onSnapshot(q, (snap) => {
     const cache = { weapon: {}, ammo: {}, grenade: {} };
     snap.docs.forEach((d) => {
       const data = d.data();
-      if (data.userId !== uid) return;
-      if (!cache[data.type]) return;
+      if (data.userId !== _uid || !cache[data.type]) return;
       const fields = Object.assign({}, data);
       delete fields.type; delete fields.key; delete fields.userId; delete fields.updatedAt;
       cache[data.type][_norm(data.key)] = fields;
     });
-    _specsCache = cache;
-    if (_activeSubTab === "stats") _renderStatsPanel();
+    _specs = cache;
+    _refreshSheets();
   }, () => {});
 }
 
 // ================================================================
-//  ЖУРНАЛ (ГОЛОВНА)
+//  ЖУРНАЛ: підсумок і записи по місяцях, новіші зверху
 // ================================================================
-function _renderList() {
-  const container = document.getElementById("shList");
-  if (!container) return;
-
-  if (_allShots.length === 0) {
-    container.innerHTML = '<div class="sh-empty">Ще немає записів. Додай перший настріл вище.</div>';
+function _renderJournal() {
+  const box = $("panelJournal");
+  if (!_loaded) { box.innerHTML = '<div class="empty">Завантаження…</div>'; return; }
+  if (_loadErr) {
+    box.innerHTML = '<div class="empty">Немає доступу до журналу. Перевір правила Firestore для shooting_logs.</div>';
+    return;
+  }
+  if (!_all.length) {
+    box.innerHTML = '<div class="empty">Записів ще немає. Після стрільби натисни «Записати».</div>';
     return;
   }
 
-  const groups = {};
-  _allShots.forEach((s) => {
-    if (!groups[s.date]) groups[s.date] = [];
-    groups[s.date].push(s);
+  let html = _heroHtml();
+
+  // День → записи (у межах дня — у порядку запису)
+  const days = new Map();
+  _all.forEach((s) => {
+    const d = _validIso(s.date) ? s.date : "0000-00-00";
+    if (!days.has(d)) days.set(d, []);
+    days.get(d).push(s);
+  });
+  const dayKeys = [...days.keys()].sort((a, b) => b.localeCompare(a));
+
+  // Обмеження: цілими днями, доки не набереться _jLimit рядків
+  const shown = [];
+  let rows = 0;
+  for (const d of dayKeys) {
+    if (rows >= _jLimit) break;
+    shown.push(d);
+    rows += days.get(d).length;
+  }
+
+  // Суми місяців рахуємо з усіх записів, не лише показаних
+  const monthSum = new Map();
+  _all.forEach((s) => {
+    const mk = _validIso(s.date) ? s.date.slice(0, 7) : "0000-00";
+    if (!monthSum.has(mk)) monthSum.set(mk, { r: 0, g: 0 });
+    monthSum.get(mk)[_isG(s) ? "g" : "r"] += _n(s);
   });
 
-  // Хронологічний порядок — як у польовому щоденнику: старіші дати зверху
-  const dates = Object.keys(groups).sort((a, b) => a.localeCompare(b));
-
-  let html = "";
-  dates.forEach((date) => {
-    const items = groups[date].slice().sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
-    // Набої й гранати не складаємо: «120 шт. · 2 гранати»
-    const dayRounds = _sumCount(items.filter((x) => !_isGrenade(x)));
-    const dayGrenades = _sumCount(items.filter(_isGrenade));
-    const totals = [];
-    if (dayRounds || !dayGrenades) totals.push(dayRounds + " шт.");
-    if (dayGrenades) totals.push(dayGrenades + " " + _plural(dayGrenades, ["граната", "гранати", "гранат"]));
-
-    html += '<div class="sh-day-group">' +
-      '<div class="sh-day-header">' +
-        '<span class="sh-day-date">' + _esc(_fmtDate(date)) + '</span>' +
-        '<span class="sh-day-total">' + totals.join(" · ") + '</span>' +
-      '</div>';
-
-    items.forEach((it) => {
-      const grenade = _isGrenade(it);
-      let mid;
-      if (grenade) {
-        // Граната: без калібру; тип — просто текст (ТТХ набою до нього не прив'язане)
-        mid = it.ammo_type ? ' <span class="sh-sep">|</span> <span class="sh-ammo">' + _esc(it.ammo_type) + '</span>' : '';
-      } else {
-        mid = ' <span class="sh-sep">|</span> <span class="sh-caliber">' + _esc(it.caliber) + '</span>' +
-          (it.ammo_type
-            ? ' <span class="sh-sep">|</span> <span class="sh-ammo sh-ammo-link" data-ammotype="' +
-              _escAttr(it.ammo_type) + '" data-caliber="' + _escAttr(it.caliber) + '">' + _esc(it.ammo_type) + '</span>'
-            : '');
+  let curMonth = "";
+  shown.forEach((d) => {
+    const mk = d.slice(0, 7);
+    if (mk !== curMonth) {
+      if (curMonth) html += "</div></section>";
+      curMonth = mk;
+      const sum = monthSum.get(mk) || { r: 0, g: 0 };
+      const parts = [];
+      if (sum.r) parts.push(_cnt(sum.r, F_ROUND));
+      if (sum.g) parts.push(_cnt(sum.g, F_GREN));
+      let name = "Без дати";
+      if (mk !== "0000-00") {
+        const [y, m] = mk.split("-").map(Number);
+        name = MONTHS[m - 1] + (y !== _thisYear() ? " " + y : "");
       }
-      html += '<div class="sh-entry' + (grenade ? ' sh-entry-grenade' : '') + '">' +
-        _iconImg("sh-entry-icon", it.weapon, grenade) +
-        '<div class="sh-entry-text">' +
-          '<span class="sh-weapon sh-weapon-link" data-weapon="' + _escAttr(it.weapon) + '" data-kind="' + _kindOf(it) + '">' + _esc(it.weapon) + '</span>' +
-          mid +
-          ' <span class="sh-dash">—</span> <span class="sh-count">' + (parseInt(it.count) || 0) + ' шт.</span>' +
-        '</div>' +
-        '<div class="sh-entry-actions">' +
-          '<button class="sh-mini-btn sh-edit" data-id="' + _escAttr(it.id) + '" title="Редагувати">✎</button>' +
-          '<button class="sh-mini-btn sh-del" data-id="' + _escAttr(it.id) + '" title="Видалити">✕</button>' +
-        '</div>' +
-      '</div>';
-    });
-
-    html += '</div>';
+      html += '<section class="month"><div class="month-head"><span class="month-name">' + name +
+        '</span><span class="month-sum">' + parts.join(" · ") + '</span></div><div class="month-rows">';
+    }
+    const items = days.get(d).slice().sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
+    items.forEach((s, i) => { html += _rowHtml(s, d, i > 0); });
   });
+  if (curMonth) html += "</div></section>";
 
-  container.innerHTML = html;
+  if (shown.length < dayKeys.length) {
+    html += '<button type="button" class="btn btn-secondary btn-block more-btn" data-act="more">Показати ще</button>';
+  }
+  box.innerHTML = html;
 
-  container.querySelectorAll(".sh-edit").forEach((btn) => btn.addEventListener("click", () => _editEntry(btn.dataset.id)));
-  container.querySelectorAll(".sh-del").forEach((btn) => btn.addEventListener("click", () => _deleteEntry(btn.dataset.id)));
-  container.querySelectorAll(".sh-weapon-link").forEach((el) => {
-    el.addEventListener("click", () => _openTtxModal(el.dataset.kind === "grenade" ? "grenade" : "weapon", el.dataset.weapon, el.dataset.weapon));
-  });
-  container.querySelectorAll(".sh-ammo-link").forEach((el) => {
-    el.addEventListener("click", () => _openAmmoTtx(el.dataset.ammotype, el.dataset.caliber));
-  });
+  if (_flashId) {
+    const row = box.querySelector('.row[data-id="' + CSS.escape(_flashId) + '"]');
+    _flashId = "";
+    if (row) {
+      row.classList.add("flash");
+      const r = row.getBoundingClientRect();
+      if (r.top < 0 || r.bottom > window.innerHeight - 90) row.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }
+}
 
-  if (_scrollToEndOnNextRender) {
-    _scrollToEndOnNextRender = false;
-    requestAnimationFrame(() => container.scrollIntoView({ behavior: "smooth", block: "end" }));
+function _heroHtml() {
+  const rounds = _all.filter((s) => !_isG(s));
+  const grens = _all.filter(_isG);
+  const rTotal = _sumCount(rounds);
+  const gTotal = _sumCount(grens);
+  if (rTotal > 0 || !gTotal) {
+    const dates = rounds.map((s) => s.date).filter(_validIso).sort();
+    const parts = [_cnt(new Set(rounds.map((s) => s.date)).size, F_SHOOT)];
+    if (gTotal) parts.push(_cnt(gTotal, F_GREN));
+    if (dates.length) parts.push("остання " + _dayMonth(dates[dates.length - 1]));
+    return '<div class="hero"><div class="hero-label">Настріляно</div>' +
+      '<div class="hero-value tnum">' + _nf(rTotal) + ' <span class="hero-unit">' + _plural(rTotal, F_ROUND) + "</span></div>" +
+      '<div class="hero-sub">' + parts.join(" · ") + "</div></div>";
+  }
+  const dates = grens.map((s) => s.date).filter(_validIso).sort();
+  const parts = [_cnt(new Set(grens.map((s) => s.date)).size, F_THROW)];
+  if (dates.length) parts.push("останнє " + _dayMonth(dates[dates.length - 1]));
+  return '<div class="hero"><div class="hero-label">Кинуто</div>' +
+    '<div class="hero-value tnum">' + _nf(gTotal) + ' <span class="hero-unit">' + _plural(gTotal, F_GREN) + "</span></div>" +
+    '<div class="hero-sub">' + parts.join(" · ") + "</div></div>";
+}
+
+function _entrySub(s) {
+  if (_isG(s)) return "граната" + (s.ammo_type ? " · " + s.ammo_type : "");
+  return [s.caliber, s.ammo_type].filter((x) => x && String(x).trim()).join(" · ") || "—";
+}
+
+function _rowHtml(s, day, cont) {
+  let dayHtml = "";
+  if (!cont && day !== "0000-00-00") {
+    const dt = new Date(day + "T12:00:00");
+    dayHtml = "<b>" + dt.getDate() + "</b><small>" + WD[dt.getDay()] + "</small>";
+  }
+  return '<button type="button" class="row' + (cont ? " cont" : "") + '" data-id="' + _esc(s.id) + '">' +
+    '<span class="row-day">' + dayHtml + "</span>" +
+    '<span class="row-main"><span class="row-title">' + _esc(s.weapon || "—") + "</span>" +
+    '<span class="row-sub">' + _esc(_entrySub(s)) + "</span></span>" +
+    '<span class="row-val">' + _nf(_n(s)) + "</span></button>";
+}
+
+function _onJournalClick(e) {
+  const row = e.target.closest(".row[data-id]");
+  if (row) { _openEntry(row.dataset.id); return; }
+  if (e.target.closest('[data-act="more"]')) {
+    _jLimit += 60;
+    _renderJournal();
   }
 }
 
 // ================================================================
-//  АВТОДОПОВНЕННЯ
+//  СТАТИСТИКА
+//  Стрільба — день, коли були набої; метання — день із гранатами.
 // ================================================================
-function _rebuildDatalists() {
-  const weaponFreq = {};
-  const caliberSet = new Set();
-  const ammoFreq = {};
-  const grenadeFreq = {};
-  const grenadeTypeFreq = {};
-  const bump = (m, k) => { m[k] = (m[k] || 0) + 1; };
-
-  _allShots.forEach((s) => {
-    if (_isGrenade(s)) {
-      if (s.weapon) bump(grenadeFreq, s.weapon);
-      if (s.ammo_type) bump(grenadeTypeFreq, s.ammo_type);
-      return;
-    }
-    if (s.weapon) bump(weaponFreq, s.weapon);
-    if (s.caliber) caliberSet.add(s.caliber);
-    if (s.ammo_type) bump(ammoFreq, s.ammo_type);
+function _weaponGroups(rounds) {
+  const map = new Map();
+  rounds.forEach((s) => {
+    const k = _norm(s.weapon);
+    if (!map.has(k)) map.set(k, { name: s.weapon, list: [] });
+    map.get(k).list.push(s);
   });
-
-  const byFreq = (m) => Object.keys(m).sort((a, b) => m[b] - m[a]);
-  const weapons = byFreq(weaponFreq);
-  const calibers = Array.from(caliberSet).sort();
-  const grenades = byFreq(grenadeFreq);
-
-  // Спочатку — те, що вже є у твоєму журналі, далі — зразки з довідника
-  const withRef = (own, ref) => own.concat(ref.filter((n) => !own.some((w) => _refKey(w) === _refKey(n))));
-
-  _fillDatalist("shWeaponList", withRef(weapons, _weaponIndex.map((w) => w.name)));
-  _fillDatalist("shCaliberList", withRef(calibers, _calibers));
-  _fillDatalist("shAmmoList", byFreq(ammoFreq));
-  _fillDatalist("shGrenadeList", withRef(grenades, _grenadeIndex.map((g) => g.name)));
-  _fillDatalist("shGrenadeTypeList", byFreq(grenadeTypeFreq));
+  return [...map.values()].map((w) => ({
+    name: w.name,           // найсвіжіше написання (записи йдуть від нових)
+    list: w.list,
+    total: _sumCount(w.list),
+    days: new Set(w.list.map((s) => s.date)).size,
+    last: w.list.map((s) => s.date).filter(_validIso).sort().pop() || "",
+    caliber: _mostCommon(w.list.map((s) => String(s.caliber || "").trim())),
+  }));
 }
 
-function _fillDatalist(id, values) {
-  const dl = document.getElementById(id);
-  if (!dl) return;
-  dl.innerHTML = values.map((v) => '<option value="' + _escAttr(v) + '"></option>').join("");
+function _renderStats() {
+  _statsDirty = false;
+  const box = $("panelStats");
+  if (!_loaded) { box.innerHTML = '<div class="empty">Завантаження…</div>'; return; }
+  if (_loadErr) { box.innerHTML = '<div class="empty">Немає доступу до журналу. Перевір правила Firestore для shooting_logs.</div>'; return; }
+  if (!_all.length) { box.innerHTML = '<div class="empty">Статистика зʼявиться після першого запису.</div>'; return; }
+
+  const rounds = _all.filter((s) => !_isG(s));
+  const grens = _all.filter(_isG);
+  const rTotal = _sumCount(rounds);
+  let html = '<div class="card stats3">' +
+    '<div><div class="stat-label">Набоїв</div><div class="stat-value">' + _nf(rTotal) + "</div></div>" +
+    '<div><div class="stat-label">Стрільб</div><div class="stat-value">' + _nf(new Set(rounds.map((s) => s.date)).size) + "</div></div>" +
+    '<div><div class="stat-label">Гранат</div><div class="stat-value">' + _nf(_sumCount(grens)) + "</div></div></div>";
+
+  if (rounds.length && rTotal > 0) {
+    // Калібри: однакові з різним написанням — разом
+    const cal = new Map();
+    rounds.forEach((s) => {
+      const k = _calKey(s.caliber) || "—";
+      if (!cal.has(k)) cal.set(k, { names: [], n: 0 });
+      const c = cal.get(k);
+      c.names.push(String(s.caliber || "").trim());
+      c.n += _n(s);
+    });
+    const cals = [...cal.values()].filter((c) => c.n > 0).sort((a, b) => b.n - a.n);
+    const max = cals.length ? cals[0].n : 1;
+    html += '<div class="card"><div class="card-title">Калібри</div><div class="bars">' + cals.map((c) => {
+      const pct = c.n / rTotal * 100;
+      const pctText = pct < 1 ? "<1%" : Math.round(pct) + "%";
+      return '<div><div class="bar-top"><span class="bar-name">' + _esc(_mostCommon(c.names) || "Без калібру") + "</span>" +
+        '<span class="bar-val">' + _nf(c.n) + " <span>· " + pctText + "</span></span></div>" +
+        '<div class="bar-track"><div class="bar-fill" style="width:' + (c.n / max * 100).toFixed(1) + '%"></div></div></div>';
+    }).join("") + "</div></div>";
+
+    const weapons = _weaponGroups(rounds).sort((a, b) => b.total - a.total || b.last.localeCompare(a.last));
+    html += '<h2 class="section-title sh-section">Зброя</h2><div class="list">' + weapons.map((w) => {
+      const bk = _bkText(w.name, w.total);
+      const sub = [w.caliber, _cnt(w.days, F_SHOOT)].filter(Boolean).join(" · ");
+      return '<button type="button" class="wrow" data-weapon="' + _esc(w.name) + '" data-kind="weapon">' + _silHtml(w.name, false) +
+        '<span class="row-main"><span class="row-title">' + _esc(w.name || "—") + '</span><span class="row-sub">' + _esc(sub) + "</span></span>" +
+        '<span class="wrow-val">' + _nf(w.total) + (bk ? "<small>" + bk + "</small>" : "") + "</span></button>";
+    }).join("") + "</div>";
+  }
+
+  if (grens.length) {
+    const groups = _weaponGroups(grens).sort((a, b) => b.total - a.total || b.last.localeCompare(a.last));
+    html += '<h2 class="section-title sh-section">Гранати</h2><div class="list">' + groups.map((g) => {
+      const types = new Map();
+      g.list.forEach((s) => {
+        const t = String(s.ammo_type || "").trim();
+        if (t) types.set(t, (types.get(t) || 0) + _n(s));
+      });
+      const tList = [...types.entries()].sort((a, b) => b[1] - a[1]);
+      let sub;
+      if (tList.length > 1) sub = tList.map((t) => t[0] + " " + t[1]).join(" · ");
+      else sub = [tList.length ? tList[0][0] : "", _cnt(g.days, F_THROW)].filter(Boolean).join(" · ");
+      return '<button type="button" class="wrow" data-weapon="' + _esc(g.name) + '" data-kind="grenade">' + _silHtml(g.name, true) +
+        '<span class="row-main"><span class="row-title">' + _esc(g.name || "—") + '</span><span class="row-sub">' + _esc(sub) + "</span></span>" +
+        '<span class="wrow-val">' + _nf(g.total) + "</span></button>";
+    }).join("") + "</div>";
+  }
+  box.innerHTML = html;
+}
+
+function _onStatsClick(e) {
+  const w = e.target.closest(".wrow[data-weapon]");
+  if (w) _openWeapon(w.dataset.weapon, w.dataset.kind === "grenade" ? "grenade" : "weapon");
 }
 
 // ================================================================
-//  TOAST — підтвердження дій
+//  НИЖНІ ПАНЕЛІ — стек: картка набою відкривається над карткою зброї.
+//  «Назад» на телефоні закриває верхню панель, а не сторінку.
 // ================================================================
+const _sheets = [];          // [{ el, mode, render?, onClick?, onClose? }]
+let _histArmed = false;
+let _ignorePop = 0;
+const _top = () => _sheets[_sheets.length - 1] || null;
+
+function _openSheet(opts = {}) {
+  const el = document.createElement("div");
+  el.className = "sheet" + (opts.tall ? " tall" : "");
+  el.setAttribute("role", "dialog");
+  el.setAttribute("aria-modal", "true");
+  el.tabIndex = -1;
+  $("shSheets").appendChild(el);
+  const rec = Object.assign({ el, mode: "view" }, opts);
+  _sheets.push(rec);
+  const z = 50 + _sheets.length * 2;
+  el.style.zIndex = String(z);
+  const scrim = $("shScrim");
+  scrim.style.zIndex = String(z - 1);
+  scrim.classList.add("show");
+  document.body.classList.add("no-scroll");
+  el.addEventListener("click", (e) => {
+    if (e.target.closest("[data-close]")) { if (_top() === rec) _closeSheet(); return; }
+    if (rec.onClick) rec.onClick(e);
+  });
+  el.focus({ preventScroll: true });
+  el.getBoundingClientRect();     // щоб перехід спрацював
+  requestAnimationFrame(() => el.classList.add("open"));
+  if (!_histArmed) {
+    try { history.pushState({ shSheet: 1 }, ""); _histArmed = true; } catch (e) { _histArmed = false; }
+  }
+  return rec;
+}
+
+function _setSheet(rec, html) {
+  rec.el.innerHTML = '<div class="sheet-handle"></div>' + html;
+  const body = rec.el.querySelector(".sheet-body");
+  if (body) body.scrollTop = 0;
+}
+
+// false — відкритих панелей немає
+function _closeSheet(fromPop) {
+  const rec = _sheets.pop();
+  if (!rec) return false;
+  rec.el.classList.remove("open");
+  setTimeout(() => rec.el.remove(), 240);
+  if (rec.onClose) rec.onClose();
+  const top = _top();
+  const scrim = $("shScrim");
+  if (top) {
+    scrim.style.zIndex = String(parseInt(top.el.style.zIndex, 10) - 1);
+    top.el.focus({ preventScroll: true });
+  } else {
+    scrim.classList.remove("show");
+    document.body.classList.remove("no-scroll");
+    if (fromPop === true) _histArmed = false;
+    else if (_histArmed) {
+      _histArmed = false;
+      _ignorePop++;
+      try { history.back(); } catch (e) { _ignorePop--; }
+    }
+  }
+  return true;
+}
+function _closeAllSheets() { while (_sheets.length) _closeSheet(); }
+
+function _onPop() {
+  if (_ignorePop > 0) { _ignorePop--; return; }
+  if (!_sheets.length) { _histArmed = false; return; }
+  _closeSheet(true);
+  if (_sheets.length) {
+    try { history.pushState({ shSheet: 1 }, ""); _histArmed = true; } catch (e) { _histArmed = false; }
+  }
+}
+
+// Дані змінилися — оновлюємо відкриті картки (форми не чіпаємо)
+function _refreshSheets() {
+  _sheets.slice().forEach((rec) => { if (rec.mode === "view" && rec.render) rec.render(); });
+}
+
+// ================================================================
+//  ТОСТ
+// ================================================================
+let _toastEl = null;
+let _toastTimer = 0;
 function _toast(msg, kind) {
-  const old = document.getElementById("shToast");
-  if (old) old.remove();
-  const t = document.createElement("div");
-  t.id = "shToast";
-  t.className = "sh-toast" + (kind === "err" ? " sh-toast-err" : "");
-  t.textContent = msg;
-  document.body.appendChild(t);
-  requestAnimationFrame(() => t.classList.add("sh-toast-show"));
-  setTimeout(() => {
-    t.classList.remove("sh-toast-show");
-    setTimeout(() => t.remove(), 300);
-  }, 2200);
+  if (!_toastEl) {
+    _toastEl = document.createElement("div");
+    _toastEl.className = "toast";
+    _toastEl.setAttribute("role", "status");
+    document.body.appendChild(_toastEl);
+  }
+  _toastEl.textContent = msg;
+  _toastEl.classList.toggle("err", kind === "err");
+  _toastEl.classList.remove("show");
+  void _toastEl.offsetWidth;
+  _toastEl.classList.add("show");
+  clearTimeout(_toastTimer);
+  _toastTimer = setTimeout(() => _toastEl.classList.remove("show"), kind === "err" ? 3400 : 2400);
 }
-
 function _toastErr(err) {
   console.error(err);
-  if (err && err.code === "permission-denied") _toast("Доступ заборонено — перевір Firestore rules", "err");
+  if (err && err.code === "permission-denied") _toast("Доступ заборонено — перевір правила Firestore", "err");
   else _toast("Помилка: " + (err && err.message ? err.message : err), "err");
 }
 
 // Запис у базу: сервер чекаємо не довше 2,5 с. Без мережі (полігон) запис
 // уже лежить у кеші телефона й сам піде в хмару, коли з'явиться зв'язок, —
-// форма не висить на «Збереження...». "ok" — сервер прийняв, "slow" — офлайн.
+// форма не висить на «Збереження…». "ok" — сервер прийняв, "slow" — офлайн.
 const OFFLINE_NOTE = " · офлайн, синхронізується пізніше";
 async function _commit(promise) {
   const res = await Promise.race([
@@ -656,432 +803,577 @@ async function _commit(promise) {
 }
 
 // ================================================================
-//  ЗБЕРЕЖЕННЯ / РЕДАГУВАННЯ / ВИДАЛЕННЯ ЗАПИСІВ
+//  ФОРМА ЗАПИСУ (нова або зміна наявного)
 // ================================================================
-async function _handleSave() {
-  const dateEl = document.getElementById("shDate");
-  const weaponEl = document.getElementById("shWeapon");
-  const caliberEl = document.getElementById("shCaliber");
-  const ammoEl = document.getElementById("shAmmoType");
-  const countEl = document.getElementById("shCount");
-  const saveBtn = document.getElementById("shSaveBtn");
+let _form = null;   // { rec, id, kind, autoCal }
 
-  const grenade = _formKind === "grenade";
-  const date = dateEl.value || _todayLocal();
-  const weapon = weaponEl.value.trim();
-  const caliber = grenade ? "" : caliberEl.value.trim();
-  const ammo_type = ammoEl.value.trim();
-  const count = parseInt(countEl.value);
+const KIND_UI = {
+  rounds: {
+    weapon: "Зброя", weaponPh: "Напр. АК-74", weaponList: "dlWeapon",
+    type: "Тип набою", typePh: "ПС", typeList: "dlAmmo",
+  },
+  grenade: {
+    weapon: "Граната", weaponPh: "Напр. РГД-5", weaponList: "dlGrenade",
+    type: "Тип гранати", typePh: "Бойова / навчальна", typeList: "dlGrenadeType",
+  },
+};
 
-  if (!weapon) { _toast(grenade ? "Вкажи гранату" : "Вкажи зброю", "err"); weaponEl.focus(); return; }
-  if (!grenade && !caliber) { _toast("Вкажи калібр", "err"); caliberEl.focus(); return; }
-  if (!count || count <= 0) { _toast(grenade ? "Вкажи кількість гранат" : "Вкажи кількість набоїв", "err"); countEl.focus(); return; }
-  if (count > (grenade ? 1000 : 100000)) { _toast("Забагато — перевір кількість", "err"); countEl.focus(); return; }
-  if (date > _todayLocal()) {
-    if (!confirm("Дата у майбутньому (" + _fmtDate(date) + "). Все одно зберегти?")) { dateEl.focus(); return; }
+function _openForm(entry, rec) {
+  if (!rec) rec = _openSheet({ tall: true });
+  rec.el.classList.add("tall");
+  rec.mode = "form";
+  rec.render = null;
+  _form = { rec, id: entry ? entry.id : null, kind: entry ? _kindOf(entry) : "rounds", autoCal: "" };
+  rec.onClose = () => { if (_form && _form.rec === rec) _form = null; };
+  const today = _todayLocal();
+  _setSheet(rec,
+    '<div class="sheet-head"><span class="sheet-title">' + (entry ? "Змінити запис" : "Новий запис") + "</span>" + _closeBtn + "</div>" +
+    '<div class="sheet-body">' +
+      '<div class="seg" role="group" aria-label="Що записуємо">' +
+        '<button type="button" data-kind="rounds">Набої</button>' +
+        '<button type="button" data-kind="grenade">Гранати</button>' +
+      "</div>" +
+      '<div class="field" id="fQuickWrap"><span class="field-label">Як минулого разу</span><div class="quick" id="fQuick"></div></div>' +
+      '<label class="field"><span class="field-label">Дата</span><input type="date" id="fDate" max="' + today + '" /></label>' +
+      '<div class="days3" id="fDays">' +
+        '<button type="button" data-shift="0">Сьогодні</button>' +
+        '<button type="button" data-shift="-1">Вчора</button>' +
+        '<button type="button" data-shift="-2">Позавчора</button>' +
+      "</div>" +
+      '<label class="field"><span class="field-label" id="fWeaponLabel">Зброя</span>' +
+        '<span class="adorn"><input type="text" id="fWeapon" autocomplete="off" autocapitalize="characters" enterkeyhint="next" />' +
+        '<span class="sil sil-none" id="fSil" aria-hidden="true"></span></span></label>' +
+      '<div class="field-row" id="fRow2">' +
+        '<label class="field" id="fCalWrap"><span class="field-label">Калібр</span>' +
+          '<input type="text" id="fCal" list="dlCaliber" autocomplete="off" placeholder="5,45×39" enterkeyhint="next" /></label>' +
+        '<label class="field"><span class="field-label" id="fTypeLabel">Тип набою</span>' +
+          '<input type="text" id="fType" autocomplete="off" enterkeyhint="next" /></label>' +
+      "</div>" +
+      '<label class="field"><span class="field-label">Кількість</span>' +
+        '<input type="number" id="fCount" inputmode="numeric" min="1" step="1" placeholder="0" enterkeyhint="done" /></label>' +
+    "</div>" +
+    '<div class="sheet-foot"><button type="button" class="btn btn-primary btn-block" id="fSave">' + (entry ? "Зберегти" : "Записати") + "</button></div>");
+
+  const el = rec.el;
+  const q = (id) => el.querySelector("#" + id);
+  q("fDate").value = entry && _validIso(entry.date) ? entry.date : today;
+  if (entry) {
+    q("fWeapon").value = entry.weapon || "";
+    q("fCal").value = entry.caliber || "";
+    q("fType").value = entry.ammo_type || "";
+    q("fCount").value = _n(entry) || "";
   }
+  _setFormKind(_form.kind);
+  _syncDays();
 
-  const uid = auth.currentUser.uid;
-  saveBtn.disabled = true;
-  saveBtn.textContent = "Збереження...";
+  q("fDate").addEventListener("input", _syncDays);
+  q("fDate").addEventListener("change", _syncDays);
+  q("fWeapon").addEventListener("input", _onWeaponInput);
+  q("fWeapon").addEventListener("change", _onWeaponInput);
+  q("fCal").addEventListener("input", () => { if (_form) _form.autoCal = ""; _clearChip(); });
+  q("fType").addEventListener("input", _clearChip);
+  q("fCount").addEventListener("input", _clearChip);
 
-  try {
-    if (_editingId) {
-      // Тип можна змінити й у старому записі (набої → гранати і навпаки)
-      const res = await _commit(updateDoc(doc(db, "shooting_logs", _editingId), {
-        date, weapon, caliber, ammo_type, count, updatedAt: Date.now(),
-        kind: grenade ? "grenade" : deleteField(),
-      }));
-      _editingId = null;
-      document.getElementById("shCancelEditBtn").style.display = "none";
-      _toast("Запис оновлено" + (res === "slow" ? OFFLINE_NOTE : ""));
-    } else {
-      const data = { date, weapon, caliber, ammo_type, count, timestamp: Date.now(), userId: uid, createdAt: Date.now() };
-      if (grenade) data.kind = "grenade";
-      _scrollToEndOnNextRender = true;
-      let res;
-      try {
-        res = await _commit(addDoc(collection(db, "shooting_logs"), data));
-      } catch (err) {
-        _scrollToEndOnNextRender = false;
-        throw err;
-      }
-      _toast("Записано: " + weapon + " — " + count + " шт." + (res === "slow" ? OFFLINE_NOTE : ""));
+  // Enter веде до наступного поля, в останньому — зберігає. У гранат калібру немає.
+  ["fWeapon", "fCal", "fType", "fCount"].forEach((id) => {
+    q(id).addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" || !_form) return;
+      e.preventDefault();
+      const chain = _form.kind === "grenade" ? ["fWeapon", "fType", "fCount"] : ["fWeapon", "fCal", "fType", "fCount"];
+      const i = chain.indexOf(id);
+      if (i === -1 || i === chain.length - 1) _saveForm();
+      else q(chain[i + 1]).focus();
+    });
+  });
+
+  rec.onClick = (e) => {
+    const kindBtn = e.target.closest(".seg [data-kind]");
+    if (kindBtn) { if (kindBtn.dataset.kind !== _form.kind) _setFormKind(kindBtn.dataset.kind); return; }
+    const dayBtn = e.target.closest("#fDays [data-shift]");
+    if (dayBtn) {
+      q("fDate").value = _shiftIso(_todayLocal(), parseInt(dayBtn.dataset.shift, 10));
+      _syncDays();
+      return;
     }
-    // Запам'ятовуємо для кнопки «Повторити останній» — окремо для набоїв і гранат
-    _lastEntry[grenade ? "grenade" : "rounds"] = { date, weapon, caliber, ammo_type, count };
-    _resetFormFields();
-    _updateRepeatBtn();
-  } catch (err) {
-    _toastErr(err);
-  } finally {
-    saveBtn.disabled = false;
-    saveBtn.textContent = _editingId ? "💾 Оновити запис" : "Записати";
-  }
-}
-
-// Останній запис того типу, що зараз у формі
-function _lastOfKind(kind) {
-  return _lastEntry[kind] || _allShots.find((s) => _kindOf(s) === kind) || null;
-}
-
-// Кнопка «Повторити останній» — швидке додавання однотипних записів
-function _updateRepeatBtn() {
-  const btn = document.getElementById("shRepeatBtn");
-  if (!btn) return;
-  const kind = _formKind;
-  const src = _lastOfKind(kind);
-  if (!src || !src.weapon) { btn.style.display = "none"; return; }
-  btn.style.display = "block";
-  btn.textContent = "↻ Повторити: " + src.weapon +
-    (src.ammo_type ? " · " + src.ammo_type : "") + " · " + src.count + " шт.";
-  btn.onclick = () => {
-    if (_formKind !== kind) _setFormKind(kind);
-    document.getElementById("shWeapon").value = src.weapon || "";
-    document.getElementById("shCaliber").value = kind === "grenade" ? "" : (src.caliber || "");
-    document.getElementById("shAmmoType").value = src.ammo_type || "";
-    document.getElementById("shCount").value = src.count || "";
-    _onWeaponChange();
-    document.getElementById("shCount").focus();
-    _toast("Поля заповнено — перевір і тисни «Записати»");
+    const chip = e.target.closest(".chip[data-i]");
+    if (chip) { _applyChip(chip); return; }
+    if (e.target.closest("#fSave")) _saveForm();
   };
 }
 
-function _resetFormFields() {
-  const weaponEl = document.getElementById("shWeapon");
-  const caliberEl = document.getElementById("shCaliber");
-  const ammoEl = document.getElementById("shAmmoType");
-  const countEl = document.getElementById("shCount");
-  weaponEl.value = ""; caliberEl.value = ""; ammoEl.value = ""; countEl.value = "";
-  document.getElementById("shSaveBtn").textContent = "Записати";
-  _updatePreview();
-  weaponEl.focus();
+function _setFormKind(kind) {
+  if (!_form) return;
+  _form.kind = kind === "grenade" ? "grenade" : "rounds";
+  const el = _form.rec.el;
+  const ui = KIND_UI[_form.kind];
+  const grenade = _form.kind === "grenade";
+  el.querySelectorAll(".seg [data-kind]").forEach((b) => {
+    const on = b.dataset.kind === _form.kind;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
+  });
+  el.querySelector("#fWeaponLabel").textContent = ui.weapon;
+  el.querySelector("#fTypeLabel").textContent = ui.type;
+  const w = el.querySelector("#fWeapon");
+  w.placeholder = ui.weaponPh;
+  w.setAttribute("list", ui.weaponList);
+  const t = el.querySelector("#fType");
+  t.placeholder = ui.typePh;
+  t.setAttribute("list", ui.typeList);
+  el.querySelector("#fCalWrap").hidden = grenade;
+  el.querySelector("#fRow2").classList.toggle("single", grenade);
+  _renderQuick();
+  _updateSil();
 }
 
-function _editEntry(id) {
-  const entry = _allShots.find((s) => s.id === id);
-  if (!entry) return;
-
-  _editingId = id;
-  _setFormKind(_kindOf(entry));
-  document.getElementById("shDate").value = entry.date;
-  document.getElementById("shWeapon").value = entry.weapon || "";
-  document.getElementById("shCaliber").value = entry.caliber || "";
-  document.getElementById("shAmmoType").value = entry.ammo_type || "";
-  document.getElementById("shCount").value = entry.count;
-  _updatePreview();
-
-  document.getElementById("shSaveBtn").textContent = "💾 Оновити запис";
-  document.getElementById("shCancelEditBtn").style.display = "inline-block";
-
-  _switchSubTab("main");
-  document.querySelector(".sh-form-card")?.scrollIntoView({ behavior: "smooth", block: "start" });
+// «Як минулого разу»: останні різні поєднання зброї, калібру й типу
+function _quickCombos(kind) {
+  const seen = new Set();
+  const out = [];
+  for (const s of _all) {
+    if (_kindOf(s) !== kind || !s.weapon) continue;
+    const key = _norm(s.weapon) + "|" + _calKey(s.caliber) + "|" + _norm(s.ammo_type);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(s);
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+function _renderQuick() {
+  if (!_form) return;
+  const el = _form.rec.el;
+  const wrap = el.querySelector("#fQuickWrap");
+  // У зміні запису підказки не потрібні: випадковий тап затре дані
+  const combos = _form.id ? [] : _quickCombos(_form.kind);
+  _form.combos = combos;
+  wrap.hidden = !combos.length;
+  el.querySelector("#fQuick").innerHTML = combos.map((s, i) => {
+    const tail = s.ammo_type ? s.ammo_type : (_isG(s) ? "" : s.caliber);
+    return '<button type="button" class="chip" data-i="' + i + '">' + _esc(s.weapon + (tail ? " · " + tail : "")) +
+      " <small>" + _nf(_n(s)) + "</small></button>";
+  }).join("");
+}
+function _applyChip(chip) {
+  const s = _form && _form.combos && _form.combos[parseInt(chip.dataset.i, 10)];
+  if (!s) return;
+  const el = _form.rec.el;
+  el.querySelector("#fWeapon").value = s.weapon || "";
+  el.querySelector("#fCal").value = _form.kind === "grenade" ? "" : (s.caliber || "");
+  el.querySelector("#fType").value = s.ammo_type || "";
+  el.querySelector("#fCount").value = _n(s) || "";
+  _form.autoCal = "";
+  _updateSil();
+  el.querySelectorAll(".chip").forEach((c) => c.classList.toggle("active", c === chip));
+}
+function _clearChip() {
+  if (_form) _form.rec.el.querySelectorAll(".chip.active").forEach((c) => c.classList.remove("active"));
 }
 
-function _cancelEdit() {
-  _editingId = null;
-  document.getElementById("shCancelEditBtn").style.display = "none";
-  _resetFormFields();
+function _syncDays() {
+  if (!_form) return;
+  const el = _form.rec.el;
+  const v = el.querySelector("#fDate").value;
+  const today = _todayLocal();
+  el.querySelectorAll("#fDays [data-shift]").forEach((b) => {
+    b.classList.toggle("active", v === _shiftIso(today, parseInt(b.dataset.shift, 10)));
+  });
 }
 
-async function _deleteEntry(id) {
-  if (!confirm("Видалити цей запис?")) return;
+function _onWeaponInput() {
+  if (!_form) return;
+  const el = _form.rec.el;
+  _clearChip();
+  if (_form.kind !== "grenade") {
+    // Калібр — з твоїх попередніх записів цієї зброї; введений вручну не перезаписуємо
+    const cal = el.querySelector("#fCal");
+    const sug = _suggestCaliber(el.querySelector("#fWeapon").value);
+    if (sug && (!cal.value.trim() || cal.value === _form.autoCal)) {
+      cal.value = sug;
+      _form.autoCal = sug;
+    }
+  }
+  _updateSil();
+}
+
+function _updateSil() {
+  if (!_form) return;
+  const el = _form.rec.el;
+  const url = _silUrl(el.querySelector("#fWeapon").value, _form.kind === "grenade");
+  const sil = el.querySelector("#fSil");
+  sil.className = "sil" + (url ? (_form.kind === "grenade" ? " sil-g" : "") : " sil-none");
+  sil.setAttribute("style", _silStyle(url));
+}
+
+function _suggestCaliber(weaponName) {
+  const norm = _norm(weaponName);
+  if (!norm) return "";
+  const hit = _all.find((s) => !_isG(s) && _norm(s.weapon) === norm && s.caliber);
+  return hit ? hit.caliber : "";
+}
+
+async function _saveForm() {
+  if (!_form || _form.saving) return;
+  const f = _form;
+  const el = f.rec.el;
+  const dateEl = el.querySelector("#fDate");
+  const weaponEl = el.querySelector("#fWeapon");
+  const calEl = el.querySelector("#fCal");
+  const typeEl = el.querySelector("#fType");
+  const countEl = el.querySelector("#fCount");
+  const grenade = f.kind === "grenade";
+  const today = _todayLocal();
+  const date = dateEl.value || today;
+  const weapon = weaponEl.value.trim();
+  const caliber = grenade ? "" : calEl.value.trim();
+  const ammo_type = typeEl.value.trim();
+  const count = parseInt(countEl.value, 10);
+
+  if (!weapon) { _toast(grenade ? "Вкажи гранату" : "Вкажи зброю", "err"); weaponEl.focus(); return; }
+  if (!grenade && !caliber) { _toast("Вкажи калібр", "err"); calEl.focus(); return; }
+  if (!count || count <= 0) { _toast(grenade ? "Вкажи кількість гранат" : "Вкажи кількість набоїв", "err"); countEl.focus(); return; }
+  if (count > (grenade ? 1000 : 100000)) { _toast("Забагато — перевір кількість", "err"); countEl.focus(); return; }
+  if (!_validIso(date)) { _toast("Перевір дату", "err"); dateEl.focus(); return; }
+  if (date > today) { _toast("Дата не може бути в майбутньому", "err"); dateEl.focus(); return; }
+
+  const btn = el.querySelector("#fSave");
+  f.saving = true;
+  btn.disabled = true;
+  btn.textContent = "Збереження…";
   try {
-    const res = await _commit(deleteDoc(doc(db, "shooting_logs", id)));
-    if (_editingId === id) _cancelEdit();
-    if (res === "slow") _toast("Видалено" + OFFLINE_NOTE);
+    let res;
+    if (f.id) {
+      // Тип можна змінити й у старому записі (набої → гранати і навпаки)
+      res = await _commit(updateDoc(doc(db, "shooting_logs", f.id), {
+        date, weapon, caliber, ammo_type, count, updatedAt: Date.now(),
+        kind: grenade ? "grenade" : deleteField(),
+      }));
+      _toast("Запис змінено" + (res === "slow" ? OFFLINE_NOTE : ""));
+    } else {
+      const ref = doc(collection(db, "shooting_logs"));
+      const data = { date, weapon, caliber, ammo_type, count, timestamp: Date.now(), userId: _uid, createdAt: Date.now() };
+      if (grenade) data.kind = "grenade";
+      _flashId = ref.id;
+      try {
+        res = await _commit(setDoc(ref, data));
+      } catch (err) {
+        _flashId = "";
+        throw err;
+      }
+      _toast("Записано: " + weapon + " — " + _nf(count) + (res === "slow" ? OFFLINE_NOTE : ""));
+    }
+    if (_form === f && _top() === f.rec) _closeSheet();
+    else f.saving = false;
   } catch (err) {
     _toastErr(err);
+    f.saving = false;
+    btn.disabled = false;
+    btn.textContent = f.id ? "Зберегти" : "Записати";
   }
 }
 
 // ================================================================
-//  СТАТИСТИКА
+//  КАРТКА ЗАПИСУ: подробиці, «Змінити», «Видалити»
 // ================================================================
-function _renderStatsPanel() {
-  const panel = document.getElementById("shPanelStats");
-  if (!panel) return;
-
-  if (_allShots.length === 0) {
-    panel.innerHTML = '<div class="sh-empty">Ще немає даних для статистики. Додай перший запис на вкладці «Головна».</div>';
-    return;
-  }
-
-  // Гранати — окремим блоком: у «Загальний настріл», калібри й «По зброї» не потрапляють
-  const rounds = _allShots.filter((s) => !_isGrenade(s));
-  const grenades = _allShots.filter(_isGrenade);
-  let html = "";
-  if (rounds.length) {
-    html += _renderStatsOverview(rounds) +
-      '<div class="sh-stats-section-title">Розподіл за калібрами</div>' +
-      _renderCaliberBars(rounds) +
-      '<div class="sh-stats-section-title">По зброї</div>' +
-      '<div class="sh-weapon-cards">' + _renderWeaponCards(rounds) + '</div>';
-  }
-  if (grenades.length) {
-    html += '<div class="sh-stats-section-title">Гранати</div>' + _renderGrenadeStats(grenades);
-  }
-  panel.innerHTML = html;
-
-  panel.querySelectorAll(".sh-weapon-link").forEach((el) => {
-    el.addEventListener("click", () => _openTtxModal(el.dataset.kind === "grenade" ? "grenade" : "weapon", el.dataset.weapon, el.dataset.weapon));
-  });
-  panel.querySelectorAll(".sh-ammo-link").forEach((el) => {
-    el.addEventListener("click", () => _openAmmoTtx(el.dataset.ammotype, el.dataset.caliber));
-  });
-}
-
-function _renderStatsOverview(rounds) {
-  return '<div class="sh-stats-overview">' +
-    '<div class="sh-stat-box sh-stat-big"><div class="sh-stat-num">' + _sumCount(rounds) + '</div><div class="sh-stat-lbl">Загальний настріл</div></div>' +
-    '<div class="sh-stat-box"><div class="sh-stat-num">' + rounds.length + '</div><div class="sh-stat-lbl">Кількість сесій</div></div>' +
-  '</div>';
-}
-
-function _renderGrenadeStats(list) {
-  const byName = {};
-  list.forEach((s) => {
-    const norm = _norm(s.weapon);
-    if (!byName[norm]) byName[norm] = { name: s.weapon, sessions: 0, count: 0, types: {} };
-    const g = byName[norm];
-    const n = parseInt(s.count) || 0;
-    g.sessions += 1;
-    g.count += n;
-    const t = s.ammo_type && s.ammo_type.trim() ? s.ammo_type.trim() : "(без типу)";
-    g.types[t] = (g.types[t] || 0) + n;
-  });
-  const cards = Object.values(byName).sort((a, b) => b.count - a.count).map((g) => {
-    const chips = Object.keys(g.types).sort((a, b) => g.types[b] - g.types[a])
-      .map((t) => '<span class="sh-ammo-chip">' + g.types[t] + ' ' + _esc(t) + '</span>').join(" ");
-    return '<div class="sh-weapon-card sh-grenade-card">' +
-      '<div class="sh-weapon-card-top">' +
-        _iconImg("sh-card-icon", g.name, true) +
-        '<span class="sh-weapon-card-name sh-weapon-link" data-weapon="' + _escAttr(g.name) + '" data-kind="grenade">' + _esc(g.name) + '</span>' +
-      '</div>' +
-      '<div class="sh-weapon-card-stats">' + g.sessions + ' ' + _plural(g.sessions, ["метання", "метання", "метань"]) +
-        '<span class="sh-dot">•</span>' + g.count + ' шт.</div>' +
-      '<div class="sh-weapon-card-ammo">' + chips + '</div>' +
-    '</div>';
-  }).join("");
-
-  return '<div class="sh-stats-overview">' +
-      '<div class="sh-stat-box sh-stat-big"><div class="sh-stat-num">' + _sumCount(list) + '</div><div class="sh-stat-lbl">Кинуто гранат</div></div>' +
-      '<div class="sh-stat-box"><div class="sh-stat-num">' + list.length + '</div><div class="sh-stat-lbl">Кількість метань</div></div>' +
-    '</div>' +
-    '<div class="sh-weapon-cards">' + cards + '</div>';
-}
-
-function _renderCaliberBars(rounds) {
-  const totalRounds = _sumCount(rounds);
-  if (totalRounds === 0) return "";
-
-  const byCaliber = {};
-  rounds.forEach((s) => {
-    const c = s.caliber || "Невідомо";
-    byCaliber[c] = (byCaliber[c] || 0) + (parseInt(s.count) || 0);
-  });
-  const calibers = Object.keys(byCaliber).sort((a, b) => byCaliber[b] - byCaliber[a]);
-
-  return '<div class="sh-caliber-bars">' + calibers.map((c) => {
-    const count = byCaliber[c];
-    const pct = Math.round((count / totalRounds) * 100);
-    return '<div class="sh-cal-bar-row">' +
-      '<div class="sh-cal-bar-label"><span>' + _esc(c) + '</span><span>' + count + ' шт. (' + pct + '%)</span></div>' +
-      '<div class="sh-cal-bar-track"><div class="sh-cal-bar-fill" style="width:' + pct + '%"></div></div>' +
-    '</div>';
-  }).join("") + '</div>';
-}
-
-function _renderWeaponCards(rounds) {
-  const byWeapon = {};
-  rounds.forEach((s) => {
-    const norm = _norm(s.weapon);
-    if (!byWeapon[norm]) byWeapon[norm] = { name: s.weapon, caliber: s.caliber, sessions: 0, rounds: 0, ammo: {} };
-    const w = byWeapon[norm];
-    w.sessions += 1;
-    w.rounds += (parseInt(s.count) || 0);
-    const atKey = s.ammo_type && s.ammo_type.trim() ? s.ammo_type.trim() : "(без типу)";
-    w.ammo[atKey] = (w.ammo[atKey] || 0) + (parseInt(s.count) || 0);
-  });
-
-  const weapons = Object.values(byWeapon).sort((a, b) => b.rounds - a.rounds);
-  if (weapons.length === 0) return '<div class="sh-empty">Ще немає даних.</div>';
-
-  return weapons.map((w) => {
-    const ammoEntries = Object.keys(w.ammo).sort((a, b) => w.ammo[b] - w.ammo[a]);
-    const ammoHtml = ammoEntries.map((at) => {
-      const cnt = w.ammo[at];
-      const clickable = at !== "(без типу)";
-      const cls = clickable ? "sh-ammo-chip sh-ammo-link" : "sh-ammo-chip";
-      const attrs = clickable
-        ? ' data-ammotype="' + _escAttr(at) + '" data-caliber="' + _escAttr(w.caliber) + '"'
-        : '';
-      return '<span class="' + cls + '"' + attrs + '>' + cnt + ' ' + _esc(at) + '</span>';
-    }).join(" ");
-
-    return '<div class="sh-weapon-card">' +
-      '<div class="sh-weapon-card-top">' +
-        _iconImg("sh-card-icon", w.name, false) +
-        '<span class="sh-weapon-card-name sh-weapon-link" data-weapon="' + _escAttr(w.name) + '" data-kind="rounds">' + _esc(w.name) + '</span>' +
-        '<span class="sh-weapon-card-caliber sh-ammo-link" data-ammotype="" data-caliber="' + _escAttr(w.caliber) + '">' + _esc(w.caliber) + '</span>' +
-      '</div>' +
-      '<div class="sh-weapon-card-stats">' + w.sessions + ' ' + _plural(w.sessions, ["стрільба", "стрільби", "стрільб"]) +
-        '<span class="sh-dot">•</span>' + w.rounds + ' шт.' + _bkBadge(w) + '</div>' +
-      '<div class="sh-weapon-card-ammo">' + ammoHtml + '</div>' +
-    '</div>';
-  }).join("");
+function _openEntry(id) {
+  const rec = _openSheet();
+  let delArmed = 0;
+  const disarm = () => {
+    clearTimeout(delArmed);
+    delArmed = 0;
+    const b = rec.el.querySelector('[data-act="del"]');
+    if (b) { b.textContent = "Видалити"; b.classList.remove("armed"); }
+  };
+  rec.onClose = () => clearTimeout(delArmed);
+  rec.render = () => {
+    const s = _all.find((x) => x.id === id);
+    if (!s) {
+      // Видалили тут або з іншого пристрою
+      if (_sheets.includes(rec) && _top() === rec) _closeSheet();
+      return;
+    }
+    const g = _isG(s);
+    const sameDay = _all.filter((x) => x.date === s.date);
+    let dayRow = "";
+    if (sameDay.length > 1) {
+      const r = _sumCount(sameDay.filter((x) => !_isG(x)));
+      const gr = _sumCount(sameDay.filter(_isG));
+      const parts = [];
+      if (r) parts.push(_cnt(r, F_ROUND));
+      if (gr) parts.push(_cnt(gr, F_GREN));
+      dayRow = "<div><dt>Того дня</dt><dd>" + parts.join(" · ") + "</dd></div>";
+    }
+    const typeDd = s.ammo_type
+      ? (g ? _esc(s.ammo_type) : '<button type="button" class="link" data-act="ammo">' + _esc(s.ammo_type) + "</button>")
+      : "—";
+    _setSheet(rec,
+      '<div class="sheet-head"><span class="sheet-title">' + _esc(_dayTitle(s.date)) + "</span>" + _closeBtn + "</div>" +
+      '<div class="sheet-body">' +
+        '<div class="ent-val">' + _nf(_n(s)) + " <span>" + _plural(_n(s), g ? F_GREN : F_ROUND) + "</span></div>" +
+        '<dl class="meta">' +
+          "<div><dt>" + (g ? "Граната" : "Зброя") + '</dt><dd><button type="button" class="link" data-act="weapon">' + _esc(s.weapon || "—") + "</button></dd></div>" +
+          (g ? "" : "<div><dt>Калібр</dt><dd>" + _esc(s.caliber || "—") + "</dd></div>") +
+          "<div><dt>" + (g ? "Тип" : "Тип набою") + "</dt><dd>" + typeDd + "</dd></div>" +
+          dayRow +
+        "</dl>" +
+        '<div class="sheet-actions">' +
+          '<button type="button" class="btn btn-danger" data-act="del">Видалити</button>' +
+          '<button type="button" class="btn btn-secondary" data-act="edit">Змінити</button>' +
+        "</div>" +
+      "</div>");
+    delArmed = 0;
+  };
+  rec.onClick = async (e) => {
+    const s = _all.find((x) => x.id === id);
+    if (!s) return;
+    const act = e.target.closest("[data-act]");
+    if (!act) return;
+    const a = act.dataset.act;
+    if (a === "weapon") { _openWeapon(s.weapon, _isG(s) ? "grenade" : "weapon"); return; }
+    if (a === "ammo") { _openAmmo(s.ammo_type, s.caliber); return; }
+    if (a === "edit") { disarm(); _openForm(s, rec); return; }
+    if (a === "del") {
+      if (!delArmed) {
+        act.textContent = "Точно видалити?";
+        act.classList.add("armed");
+        delArmed = setTimeout(disarm, 3500);
+        return;
+      }
+      disarm();
+      act.disabled = true;
+      try {
+        const res = await _commit(deleteDoc(doc(db, "shooting_logs", id)));
+        if (_sheets.includes(rec) && _top() === rec) _closeSheet();
+        _toast("Запис видалено" + (res === "slow" ? OFFLINE_NOTE : ""));
+      } catch (err) {
+        act.disabled = false;
+        _toastErr(err);
+      }
+    }
+  };
+  rec.render();
 }
 
 // ================================================================
-//  ТТХ — МОДАЛЬНЕ ВІКНО
+//  КАРТКА ЗБРОЇ / ГРАНАТИ: скільки, за типом, ТТХ
 // ================================================================
-function _initTtxModal() {
-  document.getElementById("shTtxClose").addEventListener("click", _closeTtxModal);
-  document.getElementById("shTtxOverlay").addEventListener("click", (e) => {
-    if (e.target.id === "shTtxOverlay") _closeTtxModal();
-  });
+function _openWeapon(name, kind) {
+  const grenade = kind === "grenade";
+  const rec = _openSheet({ tall: true });
+  const key = _norm(name);
+  const entries = () => _all.filter((s) => _isG(s) === grenade && _norm(s.weapon) === key);
+  const display = () => { const l = entries(); return (l[0] && l[0].weapon) || name; };
+
+  rec.render = () => {
+    rec.mode = "view";
+    const list = entries();
+    const nameNow = display();
+    const total = _sumCount(list);
+    const days = new Set(list.map((s) => s.date)).size;
+    const last = list.map((s) => s.date).filter(_validIso).sort().pop();
+    const sub = [];
+    if (list.length) {
+      sub.push(_cnt(days, grenade ? F_THROW : F_SHOOT));
+      if (!grenade) { const bk = _bkText(nameNow, total); if (bk) sub.push(bk); }
+      if (last) sub.push((grenade ? "останнє " : "остання ") + _dayMonth(last));
+    }
+    let breakdown = "";
+    if (list.length) {
+      // За типом набою (у набоїв — разом із калібром, якщо їх кілька)
+      const cals = new Set(list.map((s) => _calKey(s.caliber)));
+      const multiCal = !grenade && cals.size > 1;
+      const groups = new Map();
+      list.forEach((s) => {
+        const k = (grenade ? "" : _calKey(s.caliber)) + "|" + _norm(s.ammo_type);
+        if (!groups.has(k)) groups.set(k, { type: String(s.ammo_type || "").trim(), cal: String(s.caliber || "").trim(), n: 0 });
+        groups.get(k).n += _n(s);
+      });
+      const rows = [...groups.values()].sort((a, b) => b.n - a.n);
+      const singleCal = !grenade && !multiCal ? _mostCommon(list.map((s) => String(s.caliber || "").trim())) : "";
+      breakdown = '<div class="sheet-label">' + (grenade ? "За типом" : "За типом набою" + (singleCal ? " · " + _esc(singleCal) : "")) + "</div>" +
+        '<div class="meta-list">' + rows.map((r, i) => {
+          const label = (multiCal ? r.cal + " · " : "") + (r.type || "без типу");
+          if (grenade || !r.type) {
+            return '<div class="meta-btn" style="cursor:default"><span class="mb-name">' + _esc(label) + '</span><span class="mb-val">' + _nf(r.n) + "</span></div>";
+          }
+          return '<button type="button" class="meta-btn" data-ammo="' + i + '"><span class="mb-name">' + _esc(label) + "</span>" +
+            '<span class="mb-val">' + _nf(r.n) + ICONS.chev + "</span></button>";
+        }).join("") + "</div>";
+      rec.ammoRows = rows;
+    }
+    const spec = _getSpec(grenade ? "grenade" : "weapon", nameNow);
+    _setSheet(rec,
+      '<div class="sheet-head"><span class="sheet-title">' + _esc(nameNow) + "</span>" + _closeBtn + "</div>" +
+      '<div class="sheet-body">' +
+        (list.length
+          ? '<div class="ent-val">' + _nf(total) + " <span>" + _plural(total, grenade ? F_GREN : F_ROUND) + "</span></div>" +
+            '<div class="sheet-sub">' + sub.join(" · ") + "</div>"
+          : "") +
+        breakdown +
+        '<div class="sheet-label">ТТХ</div>' + _ttxViewHtml(grenade ? "grenade" : "weapon", spec) +
+      "</div>" +
+      '<div class="sheet-foot"><div class="sheet-actions">' +
+        '<button type="button" class="btn btn-secondary" data-act="ref">У довіднику</button>' +
+        '<button type="button" class="btn btn-secondary" data-act="ttx">' + (spec ? "Змінити ТТХ" : "Заповнити ТТХ") + "</button>" +
+      "</div></div>");
+  };
+  rec.onClick = (e) => {
+    const ammoBtn = e.target.closest("[data-ammo]");
+    if (ammoBtn && rec.ammoRows) {
+      const r = rec.ammoRows[parseInt(ammoBtn.dataset.ammo, 10)];
+      if (r) _openAmmo(r.type, r.cal);
+      return;
+    }
+    const act = e.target.closest("[data-act]");
+    if (!act) return;
+    if (act.dataset.act === "ref") { _refFind(display()); return; }
+    if (act.dataset.act === "ttx") _renderTtxEdit(rec, grenade ? "grenade" : "weapon", display(), "", display());
+  };
+  rec.render();
 }
 
-function _closeTtxModal() {
-  document.getElementById("shTtxOverlay").classList.remove("sh-ttx-visible");
+// ================================================================
+//  КАРТКА НАБОЮ: скільки цього типу і ТТХ
+//  Ключ ТТХ = «калібр · тип», інакше «ПС» для 7,62×39 і 5,45×39 злиплися б
+// ================================================================
+function _openAmmo(type, caliber) {
+  const at = String(type || "").trim();
+  const cal = String(caliber || "").trim();
+  const key = at ? cal + " · " + at : cal;
+  const rec = _openSheet({ tall: true });
+  rec.render = () => {
+    rec.mode = "view";
+    const list = _all.filter((s) => !_isG(s) && _calKey(s.caliber) === _calKey(cal) && (!at || _norm(s.ammo_type) === _norm(at)));
+    const total = _sumCount(list);
+    const sub = [];
+    if (at && cal) sub.push(cal);
+    if (list.length) sub.push(_cnt(new Set(list.map((s) => s.date)).size, F_SHOOT));
+    const spec = _getSpec("ammo", key, cal);
+    _setSheet(rec,
+      '<div class="sheet-head"><span class="sheet-title">' + _esc(at || cal || "Набій") + "</span>" + _closeBtn + "</div>" +
+      '<div class="sheet-body">' +
+        (list.length ? '<div class="ent-val">' + _nf(total) + " <span>" + _plural(total, F_ROUND) + "</span></div>" : "") +
+        (sub.length ? '<div class="sheet-sub">' + _esc(sub.join(" · ")) + "</div>" : "") +
+        '<div class="sheet-label">ТТХ</div>' + _ttxViewHtml("ammo", spec) +
+      "</div>" +
+      '<div class="sheet-foot"><div class="sheet-actions">' +
+        '<button type="button" class="btn btn-secondary" data-act="ref">У довіднику</button>' +
+        '<button type="button" class="btn btn-secondary" data-act="ttx">' + (spec ? "Змінити ТТХ" : "Заповнити ТТХ") + "</button>" +
+      "</div></div>");
+  };
+  rec.onClick = (e) => {
+    const act = e.target.closest("[data-act]");
+    if (!act) return;
+    if (act.dataset.act === "ref") { _refFind(cal || at); return; }
+    if (act.dataset.act === "ttx") _renderTtxEdit(rec, "ammo", key, cal, at || cal);
+  };
+  rec.render();
 }
 
-function _openAmmoTtx(ammoType, caliber) {
-  const at = (ammoType || "").trim();
-  const cal = (caliber || "").trim();
-  // Ключ = "калібр · тип", інакше «ПС» для 7,62×39 і 5,45×39 злипнуться в один запис ТТХ
-  const key = at ? (cal + " · " + at) : cal;
-  const displayName = at ? (at + " (" + cal + ")") : cal;
-  _openTtxModal("ammo", key, displayName, cal);
-}
-
-let _ttxCurrent = null;
-function _openTtxModal(kind, key, displayName, fallbackCaliber) {
-  _ttxCurrent = { kind, key, displayName, fallbackCaliber };
-  const mark = kind === "weapon" ? "🔫 " : kind === "grenade" ? "💣 " : "🧿 ";
-  document.getElementById("shTtxTitle").textContent = mark + displayName;
-
-  const data = _getSpecValues(kind, key, fallbackCaliber);
-  if (data) {
-    _renderTtxView(kind, key, data, fallbackCaliber);
-  } else {
-    _renderTtxEdit(kind, key, {}, fallbackCaliber, true);
-  }
-
-  document.getElementById("shTtxOverlay").classList.add("sh-ttx-visible");
-}
-
-function _getSpecValues(kind, key, fallbackCaliber) {
-  const normKey = _norm(key);
-  if (_specsCache[kind] && _specsCache[kind][normKey]) return _specsCache[kind][normKey];
-
+// ================================================================
+//  ТТХ: перегляд, редагування, збереження
+// ================================================================
+function _getSpec(kind, key, fallbackCaliber) {
+  const k = _norm(key);
+  if (_specs[kind] && _specs[kind][k]) return _specs[kind][k];
   if (kind === "ammo" && fallbackCaliber) {
-    const normCal = _norm(fallbackCaliber);
-    if (_specsCache.ammo && _specsCache.ammo[normCal]) return _specsCache.ammo[normCal];
+    const c = _norm(fallbackCaliber);
+    if (_specs.ammo && _specs.ammo[c]) return _specs.ammo[c];
   }
   return null;
 }
 
-function _renderTtxView(kind, key, data, fallbackCaliber) {
-  const fields = _ttxFields(kind);
-  const body = document.getElementById("shTtxBody");
-
-  const rowsHtml = fields.map((f) => {
-    let val = data[f[0]];
-    let calcNote = "";
-    if (kind === "ammo" && f[0] === "e0_j" && (val === undefined || val === null || val === "")) {
-      if (data.bullet_mass_g && data.v0_ms) {
-        val = Math.round(0.5 * (parseFloat(data.bullet_mass_g) / 1000) * Math.pow(parseFloat(data.v0_ms), 2));
-        calcNote = ' <span class="sh-ttx-calc">(розраховано)</span>';
-      }
+function _ttxViewHtml(kind, data) {
+  if (!data) return '<div class="ttx-note">Ще не заповнені. Можна вписати самому або взяти з довідника.</div>';
+  const rows = _ttxFields(kind).map(([field, label]) => {
+    const [name, unit] = _splitLabel(label);
+    let val = data[field];
+    let note = "";
+    // Дульна енергія: якщо не вписана — рахуємо з маси кулі й швидкості
+    if (kind === "ammo" && field === "e0_j" && (val === undefined || val === null || val === "") && data.bullet_mass_g && data.v0_ms) {
+      val = Math.round(0.5 * (parseFloat(data.bullet_mass_g) / 1000) * Math.pow(parseFloat(data.v0_ms), 2));
+      note = "<small>розраховано</small>";
     }
-    const display = (val === undefined || val === null || val === "") ? "—" : val;
-    return '<div class="sh-ttx-row"><span class="sh-ttx-label">' + f[1] + '</span><span class="sh-ttx-val">' + display + calcNote + '</span></div>';
+    if (val === undefined || val === null || val === "") return "";
+    return "<div><dt>" + _esc(name) + "</dt><dd>" + _esc(_numText(val)) + (unit ? " " + _esc(unit) : "") + note + "</dd></div>";
   }).join("");
-
-  body.innerHTML = rowsHtml +
-    '<button class="sh-ttx-edit-btn" id="shTtxEditBtn">✎ Редагувати ТТХ</button>' +
-    '<button class="sh-ttx-ref-btn" id="shTtxRefBtn">📖 Знайти в довіднику</button>';
-  document.getElementById("shTtxEditBtn").addEventListener("click", () => {
-    _renderTtxEdit(kind, key, data, fallbackCaliber, false);
-  });
-  document.getElementById("shTtxRefBtn").addEventListener("click", () => _refFind(_ttxRefQuery()));
+  return rows ? '<dl class="meta first-flat">' + rows + "</dl>" : '<div class="ttx-note">Ще не заповнені.</div>';
 }
 
-// Що шукати в довіднику для відкритої картки ТТХ
-function _ttxRefQuery() {
-  if (!_ttxCurrent) return "";
-  if (_ttxCurrent.kind !== "ammo") return _ttxCurrent.key || _ttxCurrent.displayName;
-  return _ttxCurrent.fallbackCaliber || _ttxCurrent.displayName || "";
+function _renderTtxEdit(rec, kind, key, fallbackCaliber, title) {
+  rec.mode = "edit";
+  const data = _getSpec(kind, key, fallbackCaliber) || {};
+  _setSheet(rec,
+    '<div class="sheet-head"><span class="sheet-title">' + _esc(title) + "</span>" + _closeBtn + "</div>" +
+    '<div class="sheet-sub">ТТХ — заповни те, що знаєш</div>' +
+    '<div class="sheet-body">' +
+      '<button type="button" class="btn btn-secondary btn-block btn-af" data-act="af">Узяти з довідника</button>' +
+      '<div class="ttx-fields">' + _ttxFields(kind).map(([field, label]) => {
+        const v = data[field];
+        return '<label class="field"><span class="field-label">' + _esc(label) + "</span>" +
+          '<input type="text" class="ttx-in" data-field="' + field + '" inputmode="decimal" autocomplete="off" value="' +
+          _esc(v === undefined || v === null ? "" : _numText(v)) + '" /></label>';
+      }).join("") + "</div>" +
+    "</div>" +
+    '<div class="sheet-foot"><div class="sheet-actions">' +
+      '<button type="button" class="btn btn-secondary" data-act="cancel">Скасувати</button>' +
+      '<button type="button" class="btn btn-primary" data-act="save">Зберегти</button>' +
+    "</div></div>");
+  const viewClick = rec.onClick;
+  const viewRender = rec.render;
+  rec.render = null;          // поки редагуємо — оновлення даних форму не затирають
+  rec.onClick = async (e) => {
+    const act = e.target.closest("[data-act]");
+    if (!act) return;
+    if (act.dataset.act === "af") { _openAutofill(kind, key, fallbackCaliber, rec); return; }
+    if (act.dataset.act === "cancel") { back(); return; }
+    if (act.dataset.act === "save") {
+      const ok = await _saveTtx(rec, kind, key, act);
+      if (ok) back();
+    }
+  };
+  function back() {
+    rec.onClick = viewClick;
+    rec.render = viewRender;
+    rec.mode = "view";
+    if (rec.render) rec.render();
+  }
 }
 
-function _renderTtxEdit(kind, key, currentData, fallbackCaliber, isNew) {
-  const fields = _ttxFields(kind);
-  const body = document.getElementById("shTtxBody");
-
-  const stubNote = isNew
-    ? '<div class="sh-ttx-stub-note">Дані відсутні в базі. Заповни ТТХ нижче — вони збережуться і будуть доступні надалі.</div>'
-    : "";
-
-  const rowsHtml = fields.map((f) => {
-    const val = currentData[f[0]];
-    const v = (val === undefined || val === null) ? "" : val;
-    return '<div class="sh-ttx-edit-row"><label class="sh-ttx-edit-label">' + f[1] + '</label>' +
-      '<input type="number" step="any" class="sh-input sh-ttx-input" data-field="' + f[0] + '" value="' + _escAttr(v) + '" /></div>';
-  }).join("");
-
-  body.innerHTML = stubNote +
-    '<button class="sh-af-btn" id="shTtxAfBtn">📥 Узяти з довідника</button>' +
-    rowsHtml +
-    '<button class="sh-save-btn" id="shTtxSaveBtn">💾 Зберегти ТТХ</button>' +
-    '<button class="sh-ttx-ref-btn" id="shTtxRefBtn">📖 Подивитись у довіднику</button>' +
-    (isNew ? "" : '<button class="sh-cancel-btn" id="shTtxCancelBtn" style="display:block">✕ Скасувати</button>');
-
-  document.getElementById("shTtxSaveBtn").addEventListener("click", () => _saveTtx(kind, key, fallbackCaliber));
-  document.getElementById("shTtxRefBtn").addEventListener("click", () => _refFind(_ttxRefQuery()));
-  document.getElementById("shTtxAfBtn").addEventListener("click", () => _openTtxAutofill(kind, key, fallbackCaliber));
-  const cancelBtn = document.getElementById("shTtxCancelBtn");
-  if (cancelBtn) cancelBtn.addEventListener("click", () => _renderTtxView(kind, key, currentData, fallbackCaliber));
-}
-
-async function _saveTtx(kind, key, fallbackCaliber) {
-  const inputs = document.querySelectorAll(".sh-ttx-input");
+async function _saveTtx(rec, kind, key, btn) {
   const values = {};
-  inputs.forEach((inp) => {
-    const f = inp.dataset.field;
-    const v = inp.value.trim();
-    if (v !== "") values[f] = parseFloat(v);
-  });
-
-  const uid = auth.currentUser.uid;
-  const docId = _specDocId(kind, key);
-  const saveBtn = document.getElementById("shTtxSaveBtn");
-  saveBtn.disabled = true;
-  saveBtn.textContent = "Збереження...";
-
-  try {
-    const payload = Object.assign({ type: kind, key: key, userId: uid, updatedAt: Date.now() }, values);
-    const res = await _commit(setDoc(doc(db, "shooting_specs", docId), payload));
-    if (!_specsCache[kind]) _specsCache[kind] = {};
-    _specsCache[kind][_norm(key)] = values;
-    _renderTtxView(kind, key, values, fallbackCaliber);
-    if (res === "slow") _toast("ТТХ збережено" + OFFLINE_NOTE);
-  } catch (err) {
-    if (err.code === "permission-denied") {
-      alert("🛡️ Доступ заборонено! Перевір Firestore rules для shooting_specs.");
-    } else {
-      alert("Помилка збереження ТТХ: " + err.message);
+  for (const inp of rec.el.querySelectorAll(".ttx-in")) {
+    const raw = inp.value.trim().replace(/\s/g, "").replace(",", ".");
+    if (raw === "") continue;
+    if (!/^\d+(\.\d+)?$|^\.\d+$/.test(raw)) {
+      const label = _splitLabel(_ttxFields(kind).find((f) => f[0] === inp.dataset.field)[1])[0];
+      _toast("«" + label + "» — потрібне число", "err");
+      inp.focus();
+      return false;
     }
-    saveBtn.disabled = false;
-    saveBtn.textContent = "💾 Зберегти ТТХ";
+    values[inp.dataset.field] = parseFloat(raw);
+  }
+  btn.disabled = true;
+  btn.textContent = "Збереження…";
+  try {
+    const payload = Object.assign({ type: kind, key, userId: _uid, updatedAt: Date.now() }, values);
+    const res = await _commit(setDoc(doc(db, "shooting_specs", _specDocId(kind, key)), payload));
+    if (!_specs[kind]) _specs[kind] = {};
+    _specs[kind][_norm(key)] = values;
+    _toast("ТТХ збережено" + (res === "slow" ? OFFLINE_NOTE : ""));
+    return true;
+  } catch (err) {
+    _toastErr(err);
+    btn.disabled = false;
+    btn.textContent = "Зберегти";
+    return false;
   }
 }
 
 // ================================================================
 //  ДОВІДНИК
 //  Дані — у reference.js (ТТХ зброї, боєприпаси, приціли, техніка,
-//  конспект з вогневої підготовки). Файл вантажиться один раз, коли
-//  вперше відкривається вкладка «Довідник» або «Статистика».
+//  конспект з вогневої підготовки). Файл вантажиться один раз.
 // ================================================================
 function _loadRef() {
   if (_ref) return Promise.resolve(_ref);
@@ -1119,77 +1411,62 @@ function _buildGrenadeIndex(ref) {
 }
 
 function _openRefTab() {
-  const panel = document.getElementById("shPanelRef");
-  if (!panel) return;
+  const panel = $("panelRef");
   if (!_ref) {
-    panel.innerHTML = '<div class="sh-empty">Завантаження довідника…</div>';
-    _loadRef().then(() => {
-      if (_activeSubTab === "ref") _renderRef();
-    }).catch(() => {
-      panel.innerHTML = '<div class="sh-err">Довідник не завантажився. Перевір, що файл <b>reference.js</b> лежить поряд із shooting.js.</div>';
+    panel.innerHTML = '<div class="empty">Завантаження довідника…</div>';
+    _refBuilt = false;
+    _loadRef().then(() => { if (_tab === "ref") _renderRef(); }).catch(() => {
+      if (_tab === "ref") panel.innerHTML = '<div class="empty">Довідник не завантажився. Перевір мережу й онови сторінку.</div>';
     });
     return;
   }
   _renderRef();
 }
 
-// Каркас вкладки будуємо один раз, далі оновлюємо лише тіло — щоб
-// поле пошуку не втрачало фокус під час набору.
+// Каркас будуємо один раз, далі оновлюємо лише тіло — поле пошуку не втрачає фокус
 function _renderRef() {
-  const panel = document.getElementById("shPanelRef");
-  if (!panel) return;
-  if (panel.dataset.built !== "1") {
+  const panel = $("panelRef");
+  if (!_refBuilt) {
     panel.innerHTML =
-      '<div class="sh-ref-top">' +
-        '<button id="shRefBack" class="sh-ref-back" style="display:none">← Розділи</button>' +
-        '<input type="search" id="shRefSearch" class="sh-input sh-ref-search" placeholder="Пошук: АК-74, темп стрільби, РПГ-26…" autocomplete="off" enterkeyhint="search" />' +
-      "</div>" +
-      '<div id="shRefBody"></div>';
-    panel.dataset.built = "1";
-
-    let t = null;
-    const input = document.getElementById("shRefSearch");
+      '<label class="search">' + ICONS.search +
+        '<input type="search" id="refSearch" class="input" placeholder="Пошук: АК-74, темп стрільби" autocomplete="off" enterkeyhint="search" aria-label="Пошук у довіднику" />' +
+      "</label>" +
+      '<div id="refBody"></div>';
+    _refBuilt = true;
+    let t = 0;
+    const input = $("refSearch");
     input.addEventListener("input", () => {
       clearTimeout(t);
       t = setTimeout(() => {
-        _refView.query = input.value;
-        _refView.focus = -1;
-        if (_norm(_refView.query).length >= 2) _refView.doc = null;
+        _rv.query = input.value;
+        _rv.focus = -1;
+        if (_norm(_rv.query).length >= 2) _rv.doc = null;
         _renderRefBody();
       }, 160);
     });
-    document.getElementById("shRefBack").addEventListener("click", () => {
-      _refView.doc = null;
-      _refView.focus = -1;
-      _renderRefBody();
-    });
-    document.getElementById("shRefBody").addEventListener("click", _onRefBodyClick);
-    _initRefSheet();
+    input.addEventListener("keydown", (e) => { if (e.key === "Enter") input.blur(); });
+    $("refBody").addEventListener("click", _onRefClick);
   }
-  const inp = document.getElementById("shRefSearch");
-  if (inp && inp.value !== _refView.query) inp.value = _refView.query;
+  const inp = $("refSearch");
+  if (inp.value !== _rv.query) inp.value = _rv.query;
   _renderRefBody();
 }
 
 function _renderRefBody() {
-  const body = document.getElementById("shRefBody");
-  const back = document.getElementById("shRefBack");
+  const body = $("refBody");
   if (!body) return;
-  const q = _norm(_refView.query);
-
-  if (_refView.doc) {
-    back.style.display = "block";
-    body.innerHTML = _refDocHtml(_refView.doc);
-    if (_refView.focus >= 0) {
-      const el = body.querySelector('[data-bi="' + _refView.focus + '"]');
+  const q = _norm(_rv.query);
+  if (_rv.doc) {
+    body.innerHTML = _refDocHtml(_rv.doc, q.length >= 2);
+    if (_rv.focus >= 0) {
+      const el = body.querySelector('[data-bi="' + _rv.focus + '"]');
       if (el) {
-        el.classList.add("sh-ref-hit");
+        el.classList.add("hit");
         requestAnimationFrame(() => el.scrollIntoView({ behavior: "smooth", block: "center" }));
       }
     }
     return;
   }
-  back.style.display = "none";
   body.innerHTML = q.length >= 2 ? _refSearchHtml(q) : _refHomeHtml();
 }
 
@@ -1201,30 +1478,13 @@ function _refHomeHtml() {
     s.docs.push(d);
   });
   return sections.map((s) =>
-    '<div class="sh-stats-section-title">' + _esc(s.name) + "</div>" +
+    '<div class="ref-group"><div class="ref-group-name">' + _esc(s.name) + '</div><div class="list">' +
     s.docs.map((d) =>
-      '<button type="button" class="sh-ref-card" data-doc="' + _escAttr(d.id) + '">' +
-        '<div class="sh-ref-card-title">' + _esc(d.title) + "</div>" +
-        (d.subtitle ? '<div class="sh-ref-card-sub">' + _esc(d.subtitle) + "</div>" : "") +
-        '<div class="sh-ref-card-meta">' + _refDocMeta(d) + "</div>" +
-      "</button>").join("")
-  ).join("");
-}
-
-function _refDocMeta(d) {
-  const tables = d.blocks.filter((b) => b.t === "table").length;
-  const texts = d.blocks.filter((b) => b.t !== "table").length;
-  const parts = [];
-  if (tables) parts.push(tables + " табл.");
-  if (texts) parts.push(texts + " абз.");
-  return parts.join(" · ");
-}
-
-function _refBlockText(b) {
-  if (b.t === "table") {
-    return [b.caption || ""].concat(b.header, b.rows.map((r) => r.join(" "))).join(" ");
-  }
-  return b.v;
+      '<button type="button" class="ref-item" data-doc="' + _esc(d.id) + '"><span class="ref-main">' +
+        '<span class="ref-title">' + _esc(d.title) + "</span>" +
+        (d.subtitle ? '<span class="ref-sub">' + _esc(d.subtitle) + "</span>" : "") +
+      "</span>" + ICONS.chev + "</button>").join("") +
+    "</div></div>").join("");
 }
 
 function _refSearchHtml(q) {
@@ -1239,161 +1499,129 @@ function _refSearchHtml(q) {
           if (words.every((w) => _norm(r.join(" ")).includes(w))) rows.push(r);
         });
         if (rows.length || headHit) {
-          hits.push({ doc: d, bi, kind: "table",
-            title: b.caption || d.title,
+          hits.push({ doc: d, bi,
+            title: b.caption || "Таблиця",
             snippet: rows.slice(0, 3).map((r) => r.filter(Boolean).slice(0, 4).join(" · ").replace(/\n/g, " ")).join(" | ") ||
-              b.header.filter(Boolean).slice(0, 5).join(" · ") });
+              b.header.filter(Boolean).slice(0, 5).join(" · ").replace(/\n/g, " ") });
         }
       } else if (words.every((w) => _norm(b.v).includes(w))) {
-        hits.push({ doc: d, bi, kind: "text", title: d.title, snippet: b.v.slice(0, 160) });
+        hits.push({ doc: d, bi, title: b.t === "h" ? b.v : "", snippet: b.t === "h" ? "" : b.v.slice(0, 180) });
       }
     });
   });
-  if (!hits.length) return '<div class="sh-empty">Нічого не знайдено. Спробуй іншу назву або частину слова.</div>';
-  return '<div class="sh-ref-found">Знайдено: ' + hits.length + "</div>" +
-    hits.slice(0, 60).map((h) =>
-      '<button type="button" class="sh-ref-hit-card" data-doc="' + _escAttr(h.doc.id) + '" data-bi="' + h.bi + '">' +
-        '<div class="sh-ref-hit-doc">' + _esc(h.doc.title) + "</div>" +
-        '<div class="sh-ref-hit-title">' + (h.kind === "table" ? "📊 " : "") + _esc(h.title) + "</div>" +
-        '<div class="sh-ref-hit-snippet">' + _esc(h.snippet) + "</div>" +
-      "</button>").join("");
+  if (!hits.length) return '<div class="empty">Нічого не знайдено. Спробуй іншу назву або частину слова.</div>';
+  return '<div class="ref-found">Знайдено: ' + hits.length + (hits.length > 60 ? " — показано перші 60, уточни запит" : "") + "</div>" +
+    '<div class="list">' + hits.slice(0, 60).map((h) =>
+      '<button type="button" class="ref-item" data-doc="' + _esc(h.doc.id) + '" data-bi="' + h.bi + '"><span class="ref-main">' +
+        '<span class="ref-doc">' + _esc(h.doc.title) + "</span>" +
+        (h.title ? '<span class="ref-title">' + _esc(h.title) + "</span>" : "") +
+        (h.snippet ? '<span class="ref-sub">' + _esc(h.snippet) + "</span>" : "") +
+      "</span>" + ICONS.chev + "</button>").join("") + "</div>";
 }
 
-function _refDocHtml(docId) {
+function _refDocHtml(docId, fromSearch) {
   const d = _ref.find((x) => x.id === docId);
-  if (!d) return '<div class="sh-empty">Розділ не знайдено.</div>';
-  return '<div class="sh-ref-doc-title">' + _esc(d.title) + "</div>" +
-    (d.subtitle ? '<div class="sh-ref-doc-sub">' + _esc(d.subtitle) + "</div>" : "") +
+  if (!d) return '<div class="empty">Розділ не знайдено.</div>';
+  let firstTable = true;
+  return '<button type="button" class="doc-back" data-act="back">' + ICONS.back + (fromSearch ? "Результати пошуку" : "Розділи") + "</button>" +
+    '<h2 class="doc-title">' + _esc(d.title) + "</h2>" +
+    (d.subtitle ? '<div class="doc-sub">' + _esc(d.subtitle) + "</div>" : "") +
     d.blocks.map((b, bi) => {
-      if (b.t === "h") return '<div class="sh-ref-h" data-bi="' + bi + '">' + _esc(b.v) + "</div>";
-      if (b.t === "p") return '<div class="sh-ref-p" data-bi="' + bi + '">' + _esc(b.v) + "</div>";
-      return _refTableHtml(b, bi);
+      if (b.t === "h") return '<h3 class="doc-h" data-bi="' + bi + '">' + _esc(b.v) + "</h3>";
+      if (b.t === "p") return '<p class="doc-p selectable" data-bi="' + bi + '">' + _esc(b.v) + "</p>";
+      const html = _refTableHtml(b, bi, firstTable);
+      firstTable = false;
+      return html;
     }).join("");
 }
 
-function _refTableHtml(tbl, bi) {
-  const head = "<tr>" + tbl.header.map((h, i) =>
-    '<th class="' + (i === 0 ? "sh-rt-first" : "") + '">' + _esc(h) + "</th>").join("") + "</tr>";
-  const rows = tbl.rows.map((r, ri) =>
-    '<tr data-row="' + ri + '">' + r.map((c, i) =>
-      '<td class="' + (i === 0 ? "sh-rt-first" : "") + '">' + _esc(c) + "</td>").join("") + "</tr>").join("");
-  return '<div class="sh-rt-block" data-bi="' + bi + '">' +
-    (tbl.caption ? '<div class="sh-rt-caption">' + _esc(tbl.caption) + "</div>" : "") +
-    (tbl.header.length >= 3
-      ? '<button type="button" class="sh-rt-col-btn" data-bi="' + bi + '">📋 Показати один зразок вертикально</button>'
-      : "") +
-    '<div class="sh-rt-scroll"><table class="sh-rt">' + head + rows + "</table></div>" +
-    '<div class="sh-rt-hint">Натисни на рядок таблиці — розгорнеться вертикально</div>' +
+function _refTableHtml(tbl, bi, withHint) {
+  const head = "<thead><tr>" + tbl.header.map((h, i) => '<th class="' + (i === 0 ? "first" : "") + '">' + _esc(h) + "</th>").join("") + "</tr></thead>";
+  const rows = "<tbody>" + tbl.rows.map((r, ri) =>
+    '<tr data-row="' + ri + '">' + r.map((c, i) => '<td class="' + (i === 0 ? "first" : "") + '">' + _esc(c) + "</td>").join("") + "</tr>").join("") + "</tbody>";
+  const colBtn = tbl.header.length >= 3 ? '<button type="button" class="rt-btn" data-act="col" data-bi="' + bi + '">Один зразок</button>' : "";
+  const cap = tbl.caption ? '<span class="rt-caption">' + _esc(tbl.caption) + "</span>" : "";
+  return '<div class="rt-block" data-bi="' + bi + '">' +
+    (cap || colBtn ? '<div class="rt-head">' + cap + colBtn + "</div>" : "") +
+    '<div class="rt-scroll"><table class="rt">' + head + rows + "</table></div>" +
+    (withHint ? '<div class="rt-hint">Торкнись рядка — він відкриється окремо</div>' : "") +
     "</div>";
 }
 
-function _onRefBodyClick(e) {
-  const hit = e.target.closest(".sh-ref-hit-card");
-  if (hit) {
-    _refView.doc = hit.dataset.doc;
-    _refView.focus = parseInt(hit.dataset.bi);
+function _onRefClick(e) {
+  const item = e.target.closest(".ref-item[data-doc]");
+  if (item) {
+    _rv.doc = item.dataset.doc;
+    _rv.focus = item.dataset.bi !== undefined ? parseInt(item.dataset.bi, 10) : -1;
     _renderRefBody();
+    if (_rv.focus < 0) window.scrollTo(0, 0);
     return;
   }
-  const card = e.target.closest(".sh-ref-card");
-  if (card) {
-    _refView.doc = card.dataset.doc;
-    _refView.focus = -1;
+  const act = e.target.closest("[data-act]");
+  if (act && act.dataset.act === "back") {
+    _rv.doc = null;
+    _rv.focus = -1;
     _renderRefBody();
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo(0, 0);
     return;
   }
-  const colBtn = e.target.closest(".sh-rt-col-btn");
-  if (colBtn) { _openRefColPicker(parseInt(colBtn.dataset.bi)); return; }
-  const tr = e.target.closest(".sh-rt tr[data-row]");
-  if (tr) {
-    const block = tr.closest(".sh-rt-block");
-    _openRefRow(parseInt(block.dataset.bi), parseInt(tr.dataset.row));
-  }
+  if (act && act.dataset.act === "col") { _openRefColPicker(parseInt(act.dataset.bi, 10)); return; }
+  const tr = e.target.closest(".rt tr[data-row]");
+  if (tr) _openRefRow(parseInt(tr.closest(".rt-block").dataset.bi, 10), parseInt(tr.dataset.row, 10));
 }
 
 function _refTable(bi) {
-  const d = _ref.find((x) => x.id === _refView.doc);
-  if (!d) return null;
-  const b = d.blocks[bi];
+  const d = _ref && _ref.find((x) => x.id === _rv.doc);
+  const b = d && d.blocks[bi];
   return b && b.t === "table" ? b : null;
 }
 
-function _refPairsHtml(pairs) {
+function _pairsHtml(pairs) {
   const rows = pairs.filter((p) => String(p[1]).trim() !== "").map((p) =>
-    '<div class="sh-ttx-row"><span class="sh-ttx-label">' + _esc(p[0]) + '</span><span class="sh-ttx-val">' + _esc(p[1]) + "</span></div>").join("");
-  return rows || '<div class="sh-empty">Порожньо.</div>';
+    '<div><dt class="pre">' + _esc(p[0]) + '</dt><dd class="pre">' + _esc(p[1]) + "</dd></div>").join("");
+  return rows ? '<dl class="meta first-flat pairs">' + rows + "</dl>" : '<div class="empty">Порожньо.</div>';
 }
 
 function _openRefRow(bi, ri) {
   const tbl = _refTable(bi);
-  if (!tbl) return;
-  const row = tbl.rows[ri];
+  const row = tbl && tbl.rows[ri];
   if (!row) return;
-  const title = (row[0] || tbl.caption || "Рядок").replace(/\n/g, " · ");
-  const pairs = row.map((c, i) => [tbl.header[i] || "", c]).slice(1);
-  _openRefSheet(title, _refPairsHtml(pairs));
+  const title = String(row[0] || tbl.caption || "Рядок").replace(/\n/g, " · ");
+  const rec = _openSheet({ tall: true });
+  _setSheet(rec, '<div class="sheet-head"><span class="sheet-title">' + _esc(title) + "</span>" + _closeBtn + "</div>" +
+    '<div class="sheet-body">' + _pairsHtml(row.map((c, i) => [tbl.header[i] || "", c]).slice(1)) + "</div>");
 }
 
 function _openRefColPicker(bi) {
   const tbl = _refTable(bi);
   if (!tbl) return;
-  const items = tbl.header.map((h, i) => ({ h, i })).slice(1).filter((x) => x.h.trim());
-  const html = items.map((x) =>
-    '<button type="button" class="sh-ref-pick" data-bi="' + bi + '" data-col="' + x.i + '">' + _esc(x.h.replace(/\n/g, " · ")) + "</button>").join("");
-  _openRefSheet(tbl.caption || "Оберіть зразок", '<div class="sh-ref-picks">' + html + "</div>");
+  const items = tbl.header.map((h, i) => ({ h, i })).slice(1).filter((x) => String(x.h).trim());
+  const rec = _openSheet({ tall: true });
+  _setSheet(rec, '<div class="sheet-head"><span class="sheet-title">Обери зразок</span>' + _closeBtn + "</div>" +
+    '<div class="sheet-body"><div class="opts">' + items.map((x) =>
+      '<button type="button" class="opt" data-col="' + x.i + '"><span class="opt-name">' + _esc(String(x.h).replace(/\n/g, " · ")) + "</span>" + ICONS.chev + "</button>").join("") +
+    "</div></div>");
+  rec.onClick = (e) => {
+    const b = e.target.closest("[data-col]");
+    if (!b) return;
+    const col = parseInt(b.dataset.col, 10);
+    _setSheet(rec, '<div class="sheet-head"><span class="sheet-title">' + _esc(String(tbl.header[col] || "").replace(/\n/g, " · ")) + "</span>" + _closeBtn + "</div>" +
+      '<div class="sheet-body">' + _pairsHtml(tbl.rows.map((r) => [r[0] || "", r[col] || ""])) + "</div>");
+    rec.onClick = null;
+  };
 }
 
-function _openRefCol(bi, col) {
-  const tbl = _refTable(bi);
-  if (!tbl) return;
-  const title = (tbl.header[col] || "").replace(/\n/g, " · ");
-  const pairs = tbl.rows.map((r) => [r[0] || "", r[col] || ""]);
-  _openRefSheet(title, _refPairsHtml(pairs));
-}
-
-function _initRefSheet() {
-  if (_refSheetInited) return;
-  _refSheetInited = true;
-  const ov = document.getElementById("shRefSheet");
-  if (!ov) return;
-  document.getElementById("shRefSheetClose").addEventListener("click", _closeRefSheet);
-  ov.addEventListener("click", (e) => { if (e.target === ov) _closeRefSheet(); });
-  document.getElementById("shRefSheetBody").addEventListener("click", (e) => {
-    const af = e.target.closest(".sh-af-pick");
-    if (af) {
-      const res = _autofillAmmo(parseInt(af.dataset.ri));
-      if (res) _showAutofillSheet("ammo", res); else _toast("У рядку немає числових даних", "err");
-      return;
-    }
-    if (e.target.closest("#shAfApply")) { _applyAutofill(); return; }
-    const pick = e.target.closest(".sh-ref-pick");
-    if (pick && pick.dataset.col !== undefined) _openRefCol(parseInt(pick.dataset.bi), parseInt(pick.dataset.col));
-  });
-}
-
-function _openRefSheet(title, bodyHtml) {
-  _initRefSheet();
-  document.getElementById("shRefSheetTitle").textContent = title;
-  document.getElementById("shRefSheetBody").innerHTML = bodyHtml;
-  document.getElementById("shRefSheet").classList.add("sh-ttx-visible");
-}
-
-function _closeRefSheet() {
-  document.getElementById("shRefSheet").classList.remove("sh-ttx-visible");
-}
-
-// Перехід із ТТХ у довідник: шукаємо зброю або набій за назвою
+// З картки зброї чи набою — у довідник із пошуком за назвою
 function _refFind(queryText) {
-  _closeTtxModal();
-  _refView = { doc: null, query: String(queryText || "").trim(), focus: -1 };
-  _switchSubTab("ref");
-  const inp = document.getElementById("shRefSearch");
-  if (inp) inp.value = _refView.query;
-  if (_ref) _renderRefBody();
+  _closeAllSheets();
+  _rv = { doc: null, query: String(queryText || "").trim(), focus: -1 };
+  if (_tab !== "ref") _switchTab("ref");
+  else _openRefTab();
 }
 
-// Боєкомплект для зброї з журналу (з таблиці БК довідника)
+// ================================================================
+//  БОЄКОМПЛЕКТ: скільки це БК (з таблиці БК довідника)
+// ================================================================
 function _bkFor(weaponName) {
   const n = _norm(weaponName).replace(/[\s"'«»]/g, "");
   if (!n) return null;
@@ -1407,23 +1635,49 @@ function _bkFor(weaponName) {
   });
   return best && best.data && best.data.at > 0 ? best : null;
 }
+function _bkText(weaponName, rounds) {
+  const bk = _bkFor(weaponName);
+  if (!bk || !rounds) return "";
+  const n = rounds / bk.data.at;
+  return "≈ " + (n >= 10 ? Math.round(n) : _numText(Math.round(n * 10) / 10)) + " БК";
+}
 
-// Значок «скільки це боєкомплектів» у картці зброї (дані з таблиці БК довідника)
-function _bkBadge(w) {
-  const bk = _bkFor(w.name);
-  if (!bk) return "";
-  const n = w.rounds / bk.data.at;
-  const txt = n >= 10 ? Math.round(n) : (Math.round(n * 10) / 10).toString().replace(".", ",");
-  return '<span class="sh-dot">•</span><span class="sh-bk" title="Боєкомплект при зброї для ' + _escAttr(bk.name) +
-    ": " + bk.data.at + ' шт.">≈ ' + txt + " БК</span>";
+// ================================================================
+//  ПІДКАЗКИ ДЛЯ ПОЛІВ: спершу з твого журналу, далі — зразки з довідника
+// ================================================================
+function _rebuildDatalists() {
+  const weaponFreq = {}, ammoFreq = {}, grenadeFreq = {}, grenadeTypeFreq = {};
+  const calibers = new Set();
+  const bump = (m, k) => { m[k] = (m[k] || 0) + 1; };
+  _all.forEach((s) => {
+    if (_isG(s)) {
+      if (s.weapon) bump(grenadeFreq, s.weapon);
+      if (s.ammo_type) bump(grenadeTypeFreq, s.ammo_type);
+      return;
+    }
+    if (s.weapon) bump(weaponFreq, s.weapon);
+    if (s.caliber) calibers.add(s.caliber);
+    if (s.ammo_type) bump(ammoFreq, s.ammo_type);
+  });
+  const byFreq = (m) => Object.keys(m).sort((a, b) => m[b] - m[a]);
+  const withRef = (own, ref) => own.concat(ref.filter((n) => !own.some((w) => _refKey(w) === _refKey(n))));
+  _fill("dlWeapon", withRef(byFreq(weaponFreq), _weaponIndex.map((w) => w.name)));
+  _fill("dlCaliber", withRef([...calibers].sort(), _calibers));
+  _fill("dlAmmo", byFreq(ammoFreq));
+  _fill("dlGrenade", withRef(byFreq(grenadeFreq), _grenadeIndex.map((g) => g.name)));
+  _fill("dlGrenadeType", withRef(byFreq(grenadeTypeFreq), ["бойова", "навчальна", "імітаційна"]));
+}
+function _fill(id, values) {
+  const dl = $(id);
+  if (dl) dl.innerHTML = values.map((v) => '<option value="' + _esc(v) + '"></option>').join("");
 }
 
 // ================================================================
 //  АВТОЗАПОВНЕННЯ ТТХ ІЗ ДОВІДНИКА
 //  Значення в документах часто складені («440/460», «3.3/5.0»),
 //  тому нічого не підставляється мовчки: спершу показуємо, що саме
-//  візьмемо, з якого рядка таблиці, і лише після підтвердження
-//  вставляємо у форму. Зберігає ТТХ, як і раніше, тільки ти.
+//  візьмемо і з якого рядка таблиці, і лише після підтвердження
+//  вставляємо у форму. Зберігаєш ТТХ, як і раніше, ти сам.
 // ================================================================
 function _refKey(s) {
   return String(s == null ? "" : s).toLowerCase()
@@ -1470,9 +1724,9 @@ function _firstNumber(text) {
   return isFinite(v) ? v : null;
 }
 
-function _fieldLabel(kind, field) {
+function _fieldName(kind, field) {
   const hit = _ttxFields(kind).find((f) => f[0] === field);
-  return hit ? hit[1] : field;
+  return hit ? _splitLabel(hit[1])[0] : field;
 }
 
 function _refTableAt(docId, bi) {
@@ -1511,17 +1765,9 @@ function _autofillColumn(kind, hit, map) {
     const value = _firstNumber(raw);
     if (value === null) return;
     used[rule[1]] = true;
-    items.push({ field: rule[1], label: _fieldLabel(kind, rule[1]), value, raw, srcLabel: label });
+    items.push({ field: rule[1], label: _fieldName(kind, rule[1]), value, raw, srcLabel: label });
   });
   return items.length ? { source: at.doc.title + " · " + hit.name, items } : null;
-}
-
-function _autofillWeapon(name) {
-  return _autofillColumn("weapon", _refIndexMatch(_weaponIndex, name), TTX_MAP_WEAPON);
-}
-
-function _autofillGrenade(name) {
-  return _autofillColumn("grenade", _refIndexMatch(_grenadeIndex, name), TTX_MAP_GRENADE);
 }
 
 // Набої: таблиця «Характеристики патронів»
@@ -1554,8 +1800,7 @@ function _ammoCandidates(caliberText) {
 
 function _autofillAmmo(ri) {
   const at = _ammoTable();
-  if (!at) return null;
-  const row = at.table.rows[ri];
+  const row = at && at.table.rows[ri];
   if (!row) return null;
   const used = {};
   const items = [];
@@ -1569,21 +1814,24 @@ function _autofillAmmo(ri) {
     const value = _firstNumber(raw);
     if (value === null) return;
     used[rule[1]] = true;
-    items.push({ field: rule[1], label: _fieldLabel("ammo", rule[1]), value, raw, srcLabel: label });
+    items.push({ field: rule[1], label: _fieldName("ammo", rule[1]), value, raw, srcLabel: label });
   });
   return items.length ? { source: "Характеристики патронів · " + String(row[0]).replace(/\n/g, " "), items } : null;
 }
 
-function _openTtxAutofill(kind, key, fallbackCaliber) {
+function _openAutofill(kind, key, fallbackCaliber, formRec) {
   if (!_ref) {
-    _toast("Довідник ще вантажиться…");
-    _loadRef().then(() => _openTtxAutofill(kind, key, fallbackCaliber)).catch(() => _toast("Довідник не завантажився", "err"));
+    _toast("Довідник ще завантажується…");
+    _loadRef().then(() => { if (_sheets.includes(formRec)) _openAutofill(kind, key, fallbackCaliber, formRec); })
+      .catch(() => _toast("Довідник не завантажився", "err"));
     return;
   }
   if (kind === "weapon" || kind === "grenade") {
-    const res = kind === "weapon" ? _autofillWeapon(key) : _autofillGrenade(key);
+    const res = kind === "weapon"
+      ? _autofillColumn("weapon", _refIndexMatch(_weaponIndex, key), TTX_MAP_WEAPON)
+      : _autofillColumn("grenade", _refIndexMatch(_grenadeIndex, key), TTX_MAP_GRENADE);
     if (!res) { _toast("У довіднику немає такого зразка", "err"); return; }
-    _showAutofillSheet(kind, res);
+    _showAutofill(kind, res, formRec);
     return;
   }
   const cands = _ammoCandidates(fallbackCaliber || key);
@@ -1591,43 +1839,47 @@ function _openTtxAutofill(kind, key, fallbackCaliber) {
   if (cands.length === 1) {
     const res = _autofillAmmo(cands[0]);
     if (!res) { _toast("У рядку немає числових даних", "err"); return; }
-    _showAutofillSheet(kind, res);
+    _showAutofill(kind, res, formRec);
     return;
   }
   const at = _ammoTable();
-  const html = '<div class="sh-af-src">Кілька патронів цього калібру — обери потрібний:</div>' +
-    '<div class="sh-ref-picks">' + cands.map((ri) =>
-      '<button type="button" class="sh-ref-pick sh-af-pick" data-ri="' + ri + '">' +
-        _esc(String(at.table.rows[ri][0]).replace(/\n/g, " ")) + "</button>").join("") + "</div>";
-  _openRefSheet("Вибір патрона", html);
+  const rec = _openSheet({ tall: true });
+  _setSheet(rec, '<div class="sheet-head"><span class="sheet-title">Який патрон?</span>' + _closeBtn + "</div>" +
+    '<div class="sheet-sub">Цього калібру в довіднику кілька</div>' +
+    '<div class="sheet-body"><div class="opts" style="margin-top:8px">' + cands.map((ri) =>
+      '<button type="button" class="opt" data-ri="' + ri + '"><span class="opt-name">' + _esc(String(at.table.rows[ri][0]).replace(/\n/g, " ")) + "</span>" + ICONS.chev + "</button>").join("") +
+    "</div></div>");
+  rec.onClick = (e) => {
+    const b = e.target.closest("[data-ri]");
+    if (!b) return;
+    const res = _autofillAmmo(parseInt(b.dataset.ri, 10));
+    if (!res) { _toast("У рядку немає числових даних", "err"); return; }
+    _showAutofill(kind, res, formRec, rec);
+  };
 }
 
-function _showAutofillSheet(kind, res) {
-  const rows = res.items.map((it) =>
-    '<label class="sh-af-row">' +
-      '<input type="checkbox" class="sh-af-cb" checked data-field="' + _escAttr(it.field) + '" data-value="' + _escAttr(it.value) + '" />' +
-      '<span class="sh-af-main">' +
-        '<span class="sh-af-name">' + _esc(it.label) + "</span>" +
-        '<span class="sh-af-src-row">' + _esc(it.srcLabel) + ": «" + _esc(it.raw) + "»</span>" +
-      "</span>" +
-      '<span class="sh-af-val">' + _esc(it.value) + "</span>" +
-    "</label>").join("");
-  _openRefSheet("Узяти з довідника", 
-    '<div class="sh-af-src">' + _esc(res.source) + "</div>" + rows +
-    '<div class="sh-af-note">Значення беруться першим числом із клітинки. Якщо в документі стоїть «440/460», у поле піде 440 — решту вписуй сам.</div>' +
-    '<button class="sh-save-btn" id="shAfApply">Вставити у форму</button>');
-}
-
-function _applyAutofill() {
-  const boxes = document.querySelectorAll("#shRefSheetBody .sh-af-cb");
-  let n = 0;
-  boxes.forEach((b) => {
-    if (!b.checked) return;
-    const input = document.querySelector('.sh-ttx-input[data-field="' + b.dataset.field + '"]');
-    if (!input) return;
-    input.value = b.dataset.value;
-    n++;
-  });
-  _closeRefSheet();
-  _toast(n ? "Підставлено значень: " + n + " — перевір і тисни «Зберегти ТТХ»" : "Нічого не вибрано");
+function _showAutofill(kind, res, formRec, rec) {
+  if (!rec) rec = _openSheet({ tall: true });
+  _setSheet(rec, '<div class="sheet-head"><span class="sheet-title">Узяти з довідника</span>' + _closeBtn + "</div>" +
+    '<div class="af-src">' + _esc(res.source) + "</div>" +
+    '<div class="sheet-body">' + res.items.map((it) =>
+      '<label class="af-row"><input type="checkbox" checked data-field="' + _esc(it.field) + '" data-value="' + _esc(it.value) + '" />' +
+        '<span class="af-main"><span class="af-name">' + _esc(it.label) + '</span><span class="af-raw">' + _esc(it.srcLabel) + ": «" + _esc(it.raw) + "»</span></span>" +
+        '<span class="af-val">' + _esc(_numText(it.value)) + "</span></label>").join("") +
+      '<div class="af-note">Береться перше число з клітинки. Якщо в документі «440/460», у поле піде 440 — решту впиши сам.</div>' +
+    "</div>" +
+    '<div class="sheet-foot"><button type="button" class="btn btn-primary btn-block" data-act="apply">Вставити у форму</button></div>');
+  rec.onClick = (e) => {
+    if (!e.target.closest('[data-act="apply"]')) return;
+    let n = 0;
+    rec.el.querySelectorAll(".af-row input:checked").forEach((b) => {
+      const input = formRec.el.querySelector('.ttx-in[data-field="' + b.dataset.field + '"]');
+      if (!input) return;
+      input.value = _numText(b.dataset.value);
+      n++;
+    });
+    // Закриваємо вибір (і список патронів під ним) — лишається форма ТТХ
+    while (_top() && _top() !== formRec) _closeSheet();
+    _toast(n ? "Підставлено: " + n + " — перевір і натисни «Зберегти»" : "Нічого не вибрано");
+  };
 }

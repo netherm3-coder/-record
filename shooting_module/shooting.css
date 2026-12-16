@@ -1,872 +1,395 @@
 /* ================================================================
-   СТРІЛЬБА — сторінка обліку боєприпасів
-   Тактичний акцент: оливковий #84994f поверх основної темної теми
+   Стрільба — розкладка сторінки поверх design.css
+   Токени, кнопки, поля, пігулки й нижні панелі — у design.css,
+   тут лише те, що є тільки на цій сторінці.
    ================================================================ */
 
-:root {
-  --sh-accent: #84994f;
-  --sh-accent-dim: rgba(132, 153, 79, 0.15);
-  --sh-accent-border: rgba(132, 153, 79, 0.35);
+.sh-page { padding-bottom: calc(96px + var(--safe-b)); }
+.sh-page .tabs { padding-top: 4px; }
+.sh-panel[hidden] { display: none; }
+
+/* Числові поля без стрілок */
+input[type="number"] { -moz-appearance: textfield; }
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+
+/* ---------- 404 для чужих ---------- */
+.sh-404 { padding-top: 24vh; text-align: center; color: var(--text-3); }
+.sh-404-code { font-size: 72px; font-weight: 700; line-height: 1; letter-spacing: -0.03em; }
+.sh-404-msg { margin-top: 8px; font-size: 15px; }
+
+/* ---------- Головна дія — внизу ---------- */
+.sh-foot {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 10px var(--pad) calc(12px + var(--safe-b));
+  background: var(--bg);
+  border-top: 1px solid var(--line);
 }
 
-/* ---------- HEADER ---------- */
-.sh-page-header {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  gap: 12px;
-  margin-bottom: 20px;
-  padding: 10px;
-}
-.sh-back {
+/* ---------- Підсумок угорі журналу ---------- */
+.hero { padding: 8px 0 18px; }
+.hero-label { font-size: 13px; color: var(--text-2); }
+.hero-value { margin-top: 2px; font-size: 36px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.15; }
+.hero-unit { font-size: 22px; font-weight: 600; color: var(--text-2); letter-spacing: 0; }
+.hero-sub { margin-top: 4px; font-size: 13px; color: var(--text-2); }
+
+/* ---------- Журнал по місяцях ---------- */
+.month { margin-top: 16px; }
+.month:first-child { margin-top: 2px; }
+.month-head {
   display: flex;
-  align-items: center;
-  gap: 6px;
-  background: var(--card-bg);
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-  padding: 8px 14px;
-  border-radius: 12px;
-  font-size: 0.85rem;
-  font-weight: 800;
-  text-decoration: none;
-  transition: var(--transition);
-  justify-self: start;
-}
-.sh-back:hover { border-color: var(--sh-accent); color: var(--text-main); }
-
-.sh-page-title {
-  font-size: 1.3rem;
-  font-weight: 800;
-  color: var(--text-main);
-  margin: 0;
-  text-align: center;
-  white-space: nowrap;
-  user-select: none;
-  pointer-events: none;
-}
-
-/* ---------- 404 ---------- */
-.sh-404 { display: none; text-align: center; padding-top: 25vh; }
-.sh-404.visible { display: block; }
-.sh-404-code { font-size: 5rem; font-weight: 800; color: rgba(255, 255, 255, 0.15); line-height: 1; }
-.sh-404-msg { color: rgba(255, 255, 255, 0.15); font-size: 1rem; margin-top: 8px; }
-
-/* ---------- CONTENT VISIBILITY ---------- */
-.sh-content { display: none; }
-.sh-content.visible { display: block; }
-
-/* ---------- SUB-TABS ---------- */
-.sh-subtabs {
-  display: flex;
-  gap: 4px;
-  background: rgba(255, 255, 255, 0.04);
-  border-radius: 12px;
-  padding: 4px;
-  margin-bottom: 18px;
-}
-.sh-subtab {
-  flex: 1;
-  padding: 10px 0;
-  border: none;
-  background: none;
-  color: var(--text-muted);
-  font-size: 0.85rem;
-  font-weight: 800;
-  border-radius: 9px;
-  cursor: pointer;
-  font-family: inherit;
-  transition: all 0.2s;
-  -webkit-tap-highlight-color: transparent;
-}
-.sh-subtab.active { background: var(--sh-accent); color: #fff; }
-
-.sh-panel { display: none; }
-.sh-panel.active { display: block; }
-
-/* ---------- FORM ---------- */
-.sh-form-card { margin-bottom: 22px; }
-.sh-form-title {
-  font-size: 0.7rem;
-  font-weight: 800;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 1px;
-  margin-bottom: 12px;
-}
-.sh-form-row { margin-bottom: 12px; }
-.sh-form-row:last-of-type { margin-bottom: 0; }
-.sh-form-split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
-.sh-form-split .sh-form-row { margin-bottom: 0; }
-
-/* ---------- НАБОЇ / ГРАНАТИ ---------- */
-.sh-kind {
-  display: flex;
-  gap: 4px;
-  padding: 3px;
-  margin-bottom: 14px;
-  border: 1px solid var(--border);
-  border-radius: 11px;
-  background: rgba(0, 0, 0, 0.12);
-}
-[data-theme="light"] .sh-kind { background: rgba(0, 0, 0, 0.03); }
-.sh-kind-btn {
-  flex: 1;
-  padding: 9px 0;
-  border: none;
-  border-radius: 8px;
-  background: none;
-  color: var(--text-muted);
-  font-size: 0.85rem;
-  font-weight: 800;
-  font-family: inherit;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  transition: background 0.2s, color 0.2s;
-}
-.sh-kind-btn.active {
-  background: var(--sh-accent-dim);
-  color: var(--sh-accent);
-  box-shadow: inset 0 0 0 1px var(--sh-accent-border);
-}
-/* У гранат немає калібру — поле ховаємо, «Тип» на всю ширину */
-.sh-mode-grenade .sh-cal-row { display: none; }
-.sh-mode-grenade .sh-form-split { grid-template-columns: 1fr; }
-
-.sh-label {
-  display: block;
-  font-size: 0.7rem;
-  font-weight: 800;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-bottom: 5px;
-  padding-left: 2px;
-}
-.sh-input {
-  width: 100%;
-  box-sizing: border-box;
-  background: var(--input-bg);
-  border: 1px solid var(--border);
-  color: var(--text-main);
-  padding: 11px 12px;
-  border-radius: 10px;
-  font-size: 0.95rem;
-  font-family: inherit;
-  transition: border-color 0.2s;
-}
-.sh-input:focus { outline: none; border-color: var(--sh-accent); }
-
-.sh-save-btn {
-  width: 100%;
-  margin-top: 14px;
-  padding: 13px;
-  border: none;
-  border-radius: 12px;
-  background: linear-gradient(135deg, #6b8e23, #556b2f);
-  color: #fff;
-  font-size: 0.95rem;
-  font-weight: 800;
-  font-family: inherit;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  transition: opacity 0.2s;
-}
-.sh-save-btn:active { opacity: 0.8; }
-.sh-save-btn:disabled { opacity: 0.5; }
-
-.sh-cancel-btn {
-  width: 100%;
-  margin-top: 8px;
-  padding: 10px;
-  border: 1px solid rgba(244, 63, 94, 0.4);
-  border-radius: 12px;
-  background: transparent;
-  color: var(--danger);
-  font-size: 0.85rem;
-  font-weight: 700;
-  font-family: inherit;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-
-/* ---------- ЖУРНАЛ ---------- */
-.sh-list { display: flex; flex-direction: column; gap: 16px; }
-.sh-day-group {}
-.sh-day-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 7px 12px;
-  background: var(--sh-accent-dim);
-  border: 1px solid var(--sh-accent-border);
-  border-radius: 10px;
-  margin-bottom: 8px;
-}
-.sh-day-date { font-size: 0.85rem; font-weight: 800; color: var(--sh-accent); letter-spacing: 0.3px; }
-.sh-day-total { font-size: 0.75rem; font-weight: 700; color: var(--text-muted); }
-
-.sh-entry {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  background: var(--card-bg);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  margin-bottom: 6px;
-}
-.sh-entry:last-child { margin-bottom: 0; }
-.sh-entry-text { font-size: 0.85rem; color: var(--text-main); line-height: 1.5; flex: 1; }
-.sh-weapon { font-weight: 800; }
-.sh-caliber { color: var(--sh-accent); font-weight: 600; }
-.sh-ammo { color: var(--text-muted); }
-.sh-sep { color: var(--border); margin: 0 2px; }
-.sh-dash { color: var(--text-muted); }
-.sh-count { font-weight: 800; }
-
-.sh-weapon-link, .sh-ammo-link {
-  cursor: pointer;
-  text-decoration: underline dotted;
-  text-underline-offset: 3px;
-  -webkit-tap-highlight-color: transparent;
-}
-.sh-weapon-link:active, .sh-ammo-link:active { opacity: 0.6; }
-
-.sh-entry-actions { display: flex; gap: 4px; flex-shrink: 0; }
-.sh-mini-btn {
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 0.85rem;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  -webkit-tap-highlight-color: transparent;
-  transition: all 0.2s;
-}
-.sh-mini-btn.sh-edit:active { color: var(--sh-accent); border-color: var(--sh-accent); }
-.sh-mini-btn.sh-del:active { color: var(--danger); border-color: var(--danger); }
-
-.sh-empty, .sh-err {
-  text-align: center;
-  color: var(--text-muted);
-  font-size: 0.9rem;
-  padding: 30px 10px;
-}
-.sh-err { color: var(--danger); }
-
-/* ---------- СТАТИСТИКА: OVERVIEW ---------- */
-.sh-stats-overview { display: flex; gap: 10px; margin-bottom: 20px; }
-.sh-stat-box {
-  flex: 1;
-  text-align: center;
-  padding: 16px 6px;
-  background: var(--sh-accent-dim);
-  border: 1px solid var(--sh-accent-border);
-  border-radius: 14px;
-}
-.sh-stat-box.sh-stat-big { flex: 1.3; }
-.sh-stat-num { display: block; font-size: 1.7rem; font-weight: 900; color: var(--sh-accent); line-height: 1; }
-.sh-stat-box.sh-stat-big .sh-stat-num { font-size: 2.1rem; }
-.sh-stat-lbl {
-  font-size: 0.65rem;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-top: 6px;
-  font-weight: 700;
-}
-
-.sh-stats-section-title {
-  font-size: 0.7rem;
-  font-weight: 800;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 1px;
-  margin: 20px 0 10px;
-}
-
-/* ---------- РОЗПОДІЛ ЗА КАЛІБРАМИ ---------- */
-.sh-caliber-bars { display: flex; flex-direction: column; gap: 10px; }
-.sh-cal-bar-row {}
-.sh-cal-bar-label {
-  display: flex;
-  justify-content: space-between;
-  font-size: 0.8rem;
-  font-weight: 700;
-  color: var(--text-main);
-  margin-bottom: 4px;
-}
-.sh-cal-bar-label span:last-child { color: var(--text-muted); font-weight: 600; }
-.sh-cal-bar-track {
-  height: 10px;
-  background: rgba(0, 0, 0, 0.25);
-  border-radius: 6px;
-  overflow: hidden;
-}
-.sh-cal-bar-fill {
-  height: 100%;
-  background: linear-gradient(90deg, #556b2f, var(--sh-accent));
-  border-radius: 6px;
-  transition: width 0.5s ease;
-}
-
-/* ---------- КАРТКИ ЗБРОЇ ---------- */
-.sh-weapon-cards { display: flex; flex-direction: column; gap: 10px; }
-.sh-weapon-card {
-  background: var(--card-bg);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 14px;
-}
-.sh-weapon-card-top {
-  display: flex;
-  justify-content: space-between;
   align-items: baseline;
-  gap: 8px;
-  margin-bottom: 4px;
-}
-.sh-weapon-card-name { font-size: 1rem; font-weight: 800; color: var(--text-main); }
-.sh-weapon-card-caliber { font-size: 0.8rem; font-weight: 700; color: var(--sh-accent); white-space: nowrap; }
-
-.sh-weapon-card-stats {
-  font-size: 0.8rem;
-  color: var(--text-muted);
-  font-weight: 700;
-  margin-bottom: 10px;
-}
-.sh-dot { margin: 0 6px; opacity: 0.4; }
-
-.sh-weapon-card-ammo { display: flex; flex-wrap: wrap; gap: 6px; }
-.sh-ammo-chip {
-  display: inline-block;
-  padding: 4px 10px;
-  border-radius: 20px;
-  font-size: 0.7rem;
-  font-weight: 700;
-  background: rgba(255, 255, 255, 0.05);
-  color: var(--text-muted);
-  border: 1px solid var(--border);
-}
-.sh-ammo-chip.sh-ammo-link {
-  color: var(--sh-accent);
-  border-color: var(--sh-accent-border);
-  background: var(--sh-accent-dim);
-}
-
-/* ---------- TTX МОДАЛЬНЕ ВІКНО ---------- */
-.sh-ttx-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 10001;
-  background: rgba(0, 0, 0, 0);
-  backdrop-filter: blur(0);
-  transition: background 0.25s, backdrop-filter 0.25s;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  pointer-events: none;
-}
-.sh-ttx-overlay.sh-ttx-visible {
-  background: rgba(0, 0, 0, 0.6);
-  backdrop-filter: blur(6px);
-  pointer-events: auto;
-}
-.sh-ttx-card {
-  width: 100%;
-  max-width: 480px;
-  max-height: 82vh;
-  overflow-y: auto;
-  -webkit-overflow-scrolling: touch;
-  background: var(--bg-color);
-  border: 1px solid var(--sh-accent-border);
-  border-bottom: none;
-  border-radius: 20px 20px 0 0;
-  padding: 18px;
-  padding-bottom: calc(24px + env(safe-area-inset-bottom));
-  transform: translateY(100%);
-  transition: transform 0.3s ease;
-  box-sizing: border-box;
-}
-.sh-ttx-overlay.sh-ttx-visible .sh-ttx-card { transform: translateY(0); }
-
-.sh-ttx-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 14px;
-}
-.sh-ttx-title { font-size: 1.05rem; font-weight: 800; color: var(--text-main); }
-.sh-x {
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  font-size: 1.8rem;
-  cursor: pointer;
-  padding: 2px 10px;
-  line-height: 1;
-  border-radius: 8px;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.sh-ttx-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 9px 0;
-  border-bottom: 1px solid var(--border);
-  font-size: 0.85rem;
-}
-.sh-ttx-row:last-of-type { border-bottom: none; }
-.sh-ttx-label { color: var(--text-muted); font-weight: 600; }
-.sh-ttx-val { color: var(--text-main); font-weight: 800; }
-.sh-ttx-calc { color: var(--text-muted); font-weight: 500; font-size: 0.7rem; }
-
-.sh-ttx-edit-btn {
-  width: 100%;
-  margin-top: 14px;
-  padding: 11px;
-  border: 1px dashed var(--sh-accent-border);
-  border-radius: 12px;
-  background: transparent;
-  color: var(--sh-accent);
-  font-size: 0.85rem;
-  font-weight: 700;
-  font-family: inherit;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.sh-ttx-stub-note {
-  font-size: 0.8rem;
-  color: var(--text-muted);
-  line-height: 1.5;
-  background: rgba(255, 255, 255, 0.04);
-  border-radius: 10px;
-  padding: 10px 12px;
-  margin-bottom: 14px;
-}
-
-.sh-ttx-edit-row { margin-bottom: 10px; }
-.sh-ttx-edit-label {
-  display: block;
-  font-size: 0.7rem;
-  font-weight: 800;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-bottom: 4px;
-  padding-left: 2px;
-}
-.sh-ttx-input { width: 100%; box-sizing: border-box; }
-
-@media (max-width: 380px) {
-  .sh-form-split { grid-template-columns: 1fr; }
-}
-
-/* ================================================================
-   СИЛУЕТИ ЗБРОЇ
-   ================================================================ */
-.sh-entry-icon {
-  width: 54px;
-  height: 26px;
-  object-fit: contain;
-  object-position: left center;
-  flex-shrink: 0;
-  opacity: 0.75;
-  filter: brightness(0) saturate(100%) invert(62%) sepia(24%) saturate(628%) hue-rotate(35deg) brightness(92%) contrast(88%);
-}
-[data-theme="light"] .sh-entry-icon {
-  filter: brightness(0) saturate(100%) invert(45%) sepia(30%) saturate(500%) hue-rotate(35deg) brightness(80%);
-}
-
-/* Прев'ю силуету у формі */
-.sh-weapon-input-wrap {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.sh-weapon-input-wrap .sh-input { flex: 1; min-width: 0; }
-
-.sh-weapon-preview {
-  width: 68px;
-  height: 34px;
-  object-fit: contain;
-  flex-shrink: 0;
-  opacity: 0.85;
-  transition: opacity 0.2s;
-  filter: brightness(0) saturate(100%) invert(62%) sepia(24%) saturate(628%) hue-rotate(35deg) brightness(92%) contrast(88%);
-}
-.sh-weapon-preview.sh-preview-dim { opacity: 0.25; }
-[data-theme="light"] .sh-weapon-preview {
-  filter: brightness(0) saturate(100%) invert(45%) sepia(30%) saturate(500%) hue-rotate(35deg) brightness(80%);
-}
-
-/* ================================================================
-   ВИБІР ФОНУ
-   ================================================================ */
-.sh-bg-row {
-  display: flex;
-  align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 14px;
-  margin-bottom: 16px;
-  background: var(--card-bg);
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  padding: 0 2px 6px;
 }
-.sh-bg-row label {
-  font-size: 0.75rem;
-  font-weight: 800;
-  color: var(--text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  white-space: nowrap;
-}
-.sh-bg-select {
-  flex: 1;
-  min-width: 0;
-  max-width: 220px;
-  background: var(--input-bg);
-  border: 1px solid var(--border);
-  color: var(--text-main);
-  padding: 8px 10px;
-  border-radius: 10px;
-  font-size: 0.85rem;
-  font-weight: 700;
-  font-family: inherit;
-}
-.sh-bg-select:focus { outline: none; border-color: var(--sh-accent); }
+.month-name { flex: none; font-size: 13px; font-weight: 600; color: var(--text-2); }
+.month-sum { font-size: 13px; color: var(--text-3); text-align: right; font-variant-numeric: tabular-nums; }
+.month-rows { background: var(--surface); border-radius: var(--r-l); overflow: hidden; }
 
-/* ================================================================
-   ФОНОВЕ ЗОБРАЖЕННЯ
-   Картинка живе на <html>, затемнення — на <body>.
-   Так немає конфлікту z-index з непрозорим фоном body.
-   ================================================================ */
-html.sh-bg-on {
-  background-image: var(--sh-bg-url);
-  background-size: cover;
-  background-position: center;
-  background-attachment: fixed;
-  background-repeat: no-repeat;
-}
-html.sh-bg-on body {
-  background: rgba(13, 17, 23, 0.84) !important;
-}
-html.sh-bg-on[data-theme="light"] body {
-  background: rgba(245, 245, 240, 0.88) !important;
-}
-/* Картки трохи прозоріші, щоб фон читався */
-html.sh-bg-on .card,
-html.sh-bg-on .sh-entry,
-html.sh-bg-on .sh-weapon-card,
-html.sh-bg-on .sh-day-header {
-  backdrop-filter: blur(3px);
-}
-
-/* Силует у картці статистики */
-.sh-card-icon {
-  width: 46px;
-  height: 22px;
-  object-fit: contain;
-  object-position: left center;
-  flex-shrink: 0;
-  opacity: 0.8;
-  filter: brightness(0) saturate(100%) invert(62%) sepia(24%) saturate(628%) hue-rotate(35deg) brightness(92%) contrast(88%);
-}
-[data-theme="light"] .sh-card-icon {
-  filter: brightness(0) saturate(100%) invert(45%) sepia(30%) saturate(500%) hue-rotate(35deg) brightness(80%);
-}
-.sh-weapon-card-top { align-items: center; }
-.sh-weapon-card-name { flex: 1; min-width: 0; }
-/* Граната квадратна — по центру клітинки, а не притиснута до краю */
-.sh-entry-icon.sh-icon-grenade,
-.sh-card-icon.sh-icon-grenade { object-position: center; }
-
-/* ---------- КНОПКА «ПОВТОРИТИ ОСТАННІЙ» ---------- */
-.sh-repeat-btn {
+.row {
+  position: relative;
   width: 100%;
-  margin-top: 8px;
-  padding: 10px;
-  border: 1px dashed var(--sh-accent-border);
-  border-radius: 12px;
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+  padding: 10px var(--pad);
+  border: 0;
   background: transparent;
-  color: var(--sh-accent);
-  font-size: 0.8rem;
-  font-weight: 700;
-  font-family: inherit;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  color: inherit;
+  text-align: left;
+}
+.row + .row { border-top: 1px solid var(--line); }
+/* Наступний запис того самого дня: дата не повторюється, лінія з відступом */
+.row.cont { border-top-color: transparent; }
+.row.cont::before {
+  content: "";
+  position: absolute;
+  top: -1px;
+  left: calc(var(--pad) + 46px);
+  right: 0;
+  border-top: 1px solid var(--line);
+}
+.row:active { background: var(--surface-2); }
+.row.flash { animation: sh-flash 1.6s ease-out; }
+@keyframes sh-flash {
+  0%, 35% { background: var(--surface-3); }
+  100% { background: transparent; }
+}
+.row-day { display: flex; flex-direction: column; align-items: center; line-height: 1.15; }
+.row-day b { font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.row-day small { font-size: 12px; color: var(--text-2); }
+.row-main { min-width: 0; display: flex; flex-direction: column; }
+.row-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-sub { font-size: 13px; color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-val { font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+.more-btn { margin: 14px 0 4px; }
+
+/* ---------- Статистика ---------- */
+.stats3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 6px; }
+.stat-label { font-size: 13px; color: var(--text-2); }
+.stat-value { margin-top: 2px; font-size: 22px; font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.sh-section { margin: 22px 0 10px; }
+
+.bars { display: grid; gap: 14px; }
+.bar-top { display: flex; justify-content: space-between; gap: 12px; font-size: 15px; }
+.bar-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-val { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
+.bar-val span { font-weight: 400; color: var(--text-2); }
+.bar-track { margin-top: 6px; height: 6px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
+.bar-fill { height: 100%; min-width: 3px; border-radius: 3px; background: var(--accent); }
+
+.list { background: var(--surface); border-radius: var(--r-l); overflow: hidden; }
+.wrow {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 10px var(--pad);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+.wrow + .wrow { border-top: 1px solid var(--line); }
+.wrow:active { background: var(--surface-2); }
+.wrow-val { display: flex; flex-direction: column; align-items: flex-end; font-weight: 700; font-variant-numeric: tabular-nums; }
+.wrow-val small { font-size: 12px; font-weight: 500; color: var(--text-2); white-space: nowrap; }
+
+/* Силует зброї: маска з PNG, колір — із теми. Порожній — місце лишається */
+.sil {
+  display: block;
+  width: 64px;
+  height: 20px;
+  background: var(--text-2);
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+}
+.sil-none { background: transparent; }
+/* Граната квадратна — у тій самій рамці її робимо вищою */
+.sil.sil-g { height: 28px; }
+
+/* ---------- Нижні панелі ---------- */
+.sheet { outline: none; }
+.sheet.tall { max-height: 90vh; max-height: 90dvh; }
+.sheet .sheet-body { flex: 1; min-height: 0; }
+.sheet-sub { margin-top: 2px; font-size: 13px; color: var(--text-2); }
+.sheet-foot {
+  display: grid;
+  gap: 10px;
+  margin: 0 calc(-1 * var(--pad));
+  padding: 12px var(--pad) 0;
+  border-top: 1px solid var(--line);
+}
+.sheet-foot .sheet-actions { margin-top: 0; }
+.sheet .sheet-label { margin: 18px 0 2px; }
+.sheet .seg { margin-top: 10px; }
+.sheet .empty { padding: 18px 4px 8px; }
+
+/* «Як минулого разу» */
+.quick {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin: 0 calc(-1 * var(--pad));
+  padding: 0 var(--pad) 2px;
+}
+.quick::-webkit-scrollbar { display: none; }
+.chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
   white-space: nowrap;
 }
-.sh-repeat-btn:active { background: var(--sh-accent-dim); }
+.chip small { font-size: 14px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.chip.active { background: var(--pill-on-bg); color: var(--pill-on-text); }
+.chip.active small { color: inherit; opacity: 0.6; }
 
-/* ---------- TOAST ---------- */
-.sh-toast {
-  position: fixed;
-  left: 50%;
-  bottom: 24px;
-  transform: translateX(-50%) translateY(20px);
-  max-width: 90vw;
-  padding: 11px 18px;
-  border-radius: 12px;
-  background: #2d3a1f;
-  color: #e6edf3;
-  border: 1px solid var(--sh-accent);
-  font-size: 0.85rem;
-  font-weight: 700;
-  z-index: 10050;
-  opacity: 0;
-  transition: opacity 0.25s, transform 0.25s;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
-  pointer-events: none;
-  text-align: center;
+/* Дата: «Сьогодні / Вчора / Позавчора» */
+.days3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }
+.days3 button {
+  height: 38px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 500;
 }
-.sh-toast.sh-toast-show {
-  opacity: 1;
-  transform: translateX(-50%) translateY(0);
-}
-.sh-toast-err {
-  background: #3a1f22;
-  border-color: var(--danger);
-  color: #ffdde0;
-}
+.days3 button.active { background: var(--pill-on-bg); color: var(--pill-on-text); font-weight: 600; }
 
-/* ================================================================
-   ДОВІДНИК
-   ================================================================ */
-.sh-ref-top { display: flex; gap: 8px; align-items: center; margin-bottom: 14px; }
-.sh-ref-search { flex: 1; min-width: 0; font-size: 0.9rem; }
-.sh-ref-back {
-  flex-shrink: 0;
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--card-bg);
-  color: var(--text-muted);
-  font-size: 0.8rem;
-  font-weight: 800;
-  font-family: inherit;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
+/* Поле зброї з силуетом праворуч */
+.adorn { position: relative; display: block; }
+.field .adorn input { padding-right: 88px; }
+.adorn .sil { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); pointer-events: none; }
+.field-row { margin-top: 12px; }
+.field-row.single { grid-template-columns: minmax(0, 1fr); }
+.field input[type="date"]::-webkit-calendar-picker-indicator { cursor: pointer; }
 
-.sh-ref-card {
-  display: block;
+/* Запис, зброя, набій: велике число й рядки «назва — значення» */
+.ent-val { margin-top: 4px; font-size: 30px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ent-val span { font-size: 20px; font-weight: 600; color: var(--text-2); letter-spacing: 0; }
+.meta { margin: 12px 0 4px; }
+.meta > div { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 44px; padding: 8px 0; border-top: 1px solid var(--line); }
+.meta.first-flat > div:first-child { border-top: 0; }
+.meta dt { flex: none; max-width: 62%; font-size: 14px; color: var(--text-2); }
+.meta dd { margin: 0; min-width: 0; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.meta dd small { display: block; font-size: 12px; color: var(--text-3); }
+.meta .link {
+  border: 0;
+  background: none;
+  padding: 4px 0;
+  color: var(--accent);
+  font-size: 15px;
+  font-weight: 600;
+  text-align: right;
+}
+[data-theme="light"] .meta .link { color: var(--warn); }
+/* Рядок-кнопка (тип набою в картці зброї): уся ширина натискається */
+.meta-btn {
   width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 44px;
+  padding: 8px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: none;
+  color: inherit;
   text-align: left;
-  margin-bottom: 8px;
-  padding: 13px 14px;
-  border-radius: 14px;
-  border: 1px solid var(--border);
-  background: var(--card-bg);
-  color: var(--text-main);
-  font-family: inherit;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
+  font-size: 15px;
 }
-.sh-ref-card:active { border-color: var(--sh-accent); }
-.sh-ref-card-title { font-size: 0.95rem; font-weight: 800; }
-.sh-ref-card-sub { font-size: 0.75rem; color: var(--text-muted); margin-top: 4px; line-height: 1.4; }
-.sh-ref-card-meta { font-size: 0.7rem; color: var(--sh-accent); font-weight: 700; margin-top: 6px; }
+.meta-btn:active { background: var(--surface-2); }
+.meta-btn .mb-name { min-width: 0; font-size: 14px; color: var(--text-2); }
+.meta-btn .mb-val { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+.meta-btn .mb-val svg { width: 16px; height: 16px; color: var(--text-3); }
+.meta-list { margin: 4px 0; }
+/* Рядок таблиці довідника: багаторядкові клітинки */
+.pairs dt, .pairs dd { white-space: pre-line; }
+.pairs > div { align-items: flex-start; }
 
-.sh-ref-found { font-size: 0.75rem; color: var(--text-muted); font-weight: 700; margin-bottom: 8px; }
-.sh-ref-hit-card {
-  display: block;
-  width: 100%;
-  text-align: left;
-  margin-bottom: 6px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  background: var(--card-bg);
-  color: var(--text-main);
-  font-family: inherit;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
+/* «Точно видалити?» — другий натиск */
+.btn-danger.armed { background: var(--down); border-color: var(--down); color: #ffffff; }
+
+/* Тост — над кнопкою «Записати» */
+.sh-has-foot .toast { bottom: calc(86px + var(--safe-b)); }
+
+/* ТТХ: форма редагування */
+.ttx-note { margin-top: 10px; font-size: 13px; color: var(--text-2); }
+.ttx-fields .field { margin-top: 10px; }
+.ttx-fields .field-label { margin-bottom: 4px; }
+.sheet .btn-af { margin-top: 14px; }
+
+/* «Узяти з довідника»: що саме і звідки підставиться */
+.af-src { margin-top: 6px; font-size: 13px; color: var(--text-2); }
+.af-row {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
 }
-.sh-ref-hit-doc { font-size: 0.68rem; color: var(--sh-accent); font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; }
-.sh-ref-hit-title { font-size: 0.87rem; font-weight: 800; margin-top: 2px; }
-.sh-ref-hit-snippet {
-  font-size: 0.75rem;
-  color: var(--text-muted);
-  margin-top: 3px;
-  line-height: 1.4;
+.af-row:first-of-type { margin-top: 10px; }
+.af-row input { width: 20px; height: 20px; margin: 0; accent-color: var(--accent); }
+.af-main { min-width: 0; display: flex; flex-direction: column; }
+.af-name { font-size: 15px; }
+.af-raw { font-size: 12px; color: var(--text-2); overflow-wrap: anywhere; }
+.af-val { font-weight: 600; font-variant-numeric: tabular-nums; }
+.af-note { margin-top: 10px; font-size: 13px; color: var(--text-2); }
+
+/* ---------- Довідник ---------- */
+.search { position: relative; display: block; margin: 2px 0 4px; }
+.search svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); width: 18px; height: 18px; color: var(--text-3); pointer-events: none; }
+.search .input { padding-left: 38px; }
+.search .input::-webkit-search-cancel-button { cursor: pointer; }
+
+.ref-group { margin-top: 18px; }
+.ref-group-name { padding: 0 2px 6px; font-size: 13px; font-weight: 600; color: var(--text-2); }
+.ref-found { margin: 14px 2px 6px; font-size: 13px; color: var(--text-2); }
+.ref-item {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 12px var(--pad);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+}
+.ref-item + .ref-item { border-top: 1px solid var(--line); }
+.ref-item:active { background: var(--surface-2); }
+.ref-item .chev { width: 18px; height: 18px; color: var(--text-3); }
+.ref-main { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ref-doc { font-size: 12px; color: var(--text-3); }
+.ref-title { font-weight: 600; }
+.ref-sub {
+  font-size: 13px;
+  color: var(--text-2);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
 
-.sh-ref-doc-title { font-size: 1.05rem; font-weight: 800; margin-bottom: 4px; }
-.sh-ref-doc-sub { font-size: 0.78rem; color: var(--text-muted); margin-bottom: 16px; line-height: 1.45; }
-.sh-ref-h {
-  font-size: 0.9rem;
-  font-weight: 800;
-  color: var(--sh-accent);
-  margin: 18px 0 6px;
-  line-height: 1.35;
+.doc-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin: 8px 0 0 -6px;
+  padding: 6px;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  font-size: 15px;
+  font-weight: 500;
 }
-.sh-ref-p {
-  font-size: 0.87rem;
-  line-height: 1.6;
-  color: var(--text-main);
-  margin-bottom: 8px;
-  white-space: pre-line;
-}
-.sh-ref-hit { animation: sh-ref-flash 1.6s ease-out; }
-@keyframes sh-ref-flash {
-  0%, 40% { background: var(--sh-accent-dim); box-shadow: 0 0 0 6px var(--sh-accent-dim); }
-  100% { background: transparent; box-shadow: none; }
-}
+.doc-back svg { width: 18px; height: 18px; }
+.doc-title { margin-top: 4px; font-size: 20px; font-weight: 700; line-height: 1.25; }
+.doc-sub { margin-top: 4px; font-size: 13px; color: var(--text-2); }
+.doc-h { margin: 22px 0 6px; font-size: 17px; font-weight: 700; line-height: 1.3; }
+.doc-p { margin: 8px 0; font-size: 15px; line-height: 1.55; overflow-wrap: anywhere; }
+.doc-h.hit, .doc-p.hit, .rt-block.hit { border-radius: var(--r-s); box-shadow: 0 0 0 2px var(--accent); }
+.doc-p.hit { padding: 4px 6px; margin-left: -6px; margin-right: -6px; }
+.rt-block.hit { box-shadow: none; }
+.rt-block.hit .rt-scroll { box-shadow: 0 0 0 2px var(--accent); }
 
-/* ---------- ТАБЛИЦІ ДОВІДНИКА ---------- */
-.sh-rt-block { margin: 12px 0 22px; }
-.sh-rt-caption { font-size: 0.85rem; font-weight: 800; margin-bottom: 8px; line-height: 1.35; }
-.sh-rt-col-btn {
-  width: 100%;
-  margin-bottom: 8px;
-  padding: 9px;
-  border: 1px dashed var(--sh-accent-border);
-  border-radius: 10px;
+.rt-block { margin-top: 16px; }
+.rt-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; min-height: 34px; margin-bottom: 8px; }
+.rt-caption { min-width: 0; font-size: 13px; font-weight: 600; color: var(--text-2); }
+.rt-btn {
+  flex: none;
+  margin-left: auto;
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
   background: transparent;
-  color: var(--sh-accent);
-  font-size: 0.8rem;
-  font-weight: 700;
-  font-family: inherit;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
 }
-.sh-rt-scroll {
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--card-bg);
-}
-.sh-rt {
-  border-collapse: separate;
-  border-spacing: 0;
-  font-size: 0.72rem;
-  min-width: 100%;
-}
-.sh-rt th, .sh-rt td {
-  padding: 7px 9px;
-  border-bottom: 1px solid var(--border);
-  border-right: 1px solid var(--border);
-  vertical-align: top;
-  white-space: pre-line;
-  min-width: 78px;
-  max-width: 210px;
-}
-.sh-rt th {
-  background: var(--sh-accent-dim);
-  color: var(--text-main);
-  font-weight: 800;
+.rt-btn:active { background: var(--surface-2); }
+.rt-scroll { overflow-x: auto; background: var(--surface); border-radius: var(--r-m); overscroll-behavior-x: contain; }
+table.rt { border-collapse: separate; border-spacing: 0; font-size: 13px; line-height: 1.35; }
+.rt th, .rt td {
+  padding: 9px 10px;
   text-align: left;
-  position: sticky;
-  top: 0;
-  z-index: 2;
+  vertical-align: top;
+  border-bottom: 1px solid var(--line);
+  white-space: pre-line;
+  font-variant-numeric: tabular-nums;
 }
-.sh-rt td { color: var(--text-main); }
-.sh-rt tr:last-child td { border-bottom: none; }
-.sh-rt th:last-child, .sh-rt td:last-child { border-right: none; }
-.sh-rt .sh-rt-first {
+.rt th { font-size: 12px; font-weight: 600; color: var(--text-2); }
+.rt td { min-width: 76px; }
+.rt .first {
   position: sticky;
   left: 0;
   z-index: 1;
-  background: var(--bg-color);
-  font-weight: 700;
-  min-width: 120px;
-  max-width: 160px;
+  min-width: 128px;
+  max-width: 150px;
+  background: var(--surface);
+  color: var(--text-2);
+  border-right: 1px solid var(--line);
 }
-.sh-rt th.sh-rt-first { z-index: 3; background: var(--sh-accent-dim); }
-.sh-rt tbody tr:active td { background: var(--sh-accent-dim); }
-.sh-rt-hint { font-size: 0.68rem; color: var(--text-muted); margin-top: 6px; text-align: center; }
+.rt tr:last-child td { border-bottom: 0; }
+.rt tr[data-row] { cursor: pointer; }
+.rt tr[data-row]:active td { background: var(--surface-2); }
+.rt-hint { margin-top: 6px; font-size: 12px; color: var(--text-3); }
 
-.sh-ref-picks { display: flex; flex-direction: column; gap: 6px; }
-.sh-ref-pick {
-  padding: 11px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--input-bg);
-  color: var(--text-main);
-  font-size: 0.85rem;
-  font-weight: 700;
-  font-family: inherit;
-  text-align: left;
-  cursor: pointer;
-  white-space: pre-line;
-  -webkit-tap-highlight-color: transparent;
+@media (max-width: 360px) {
+  .hero-value { font-size: 32px; }
+  .stat-value { font-size: 20px; }
+  .wrow { grid-template-columns: 52px minmax(0, 1fr) auto; gap: 10px; }
+  .wrow .sil { width: 52px; height: 18px; }
+  .wrow .sil.sil-g { height: 26px; }
 }
-.sh-ref-pick:active { border-color: var(--sh-accent); }
-
-.sh-ttx-ref-btn {
-  width: 100%;
-  margin-top: 8px;
-  padding: 11px;
-  border: 1px solid var(--sh-accent-border);
-  border-radius: 12px;
-  background: var(--sh-accent-dim);
-  color: var(--text-main);
-  font-size: 0.85rem;
-  font-weight: 700;
-  font-family: inherit;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.sh-bk { color: var(--sh-accent); font-weight: 800; }
-
-/* Багаторядкові підписи з документів показуємо так, як у таблиці */
-#shRefSheetBody .sh-ttx-label,
-#shRefSheetBody .sh-ttx-val { white-space: pre-line; }
-#shRefSheetBody .sh-ttx-row { align-items: flex-start; gap: 14px; }
-#shRefSheetBody .sh-ttx-label { flex: 1; min-width: 0; line-height: 1.4; }
-#shRefSheetBody .sh-ttx-val { text-align: right; flex-shrink: 0; max-width: 45%; line-height: 1.4; }
-
-/* ---------- АВТОЗАПОВНЕННЯ ТТХ ---------- */
-.sh-af-btn {
-  width: 100%;
-  margin-bottom: 12px;
-  padding: 11px;
-  border: 1px solid var(--sh-accent);
-  border-radius: 12px;
-  background: var(--sh-accent-dim);
-  color: var(--text-main);
-  font-size: 0.85rem;
-  font-weight: 800;
-  font-family: inherit;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-.sh-af-src {
-  font-size: 0.78rem;
-  font-weight: 800;
-  color: var(--sh-accent);
-  margin-bottom: 10px;
-  line-height: 1.4;
-}
-.sh-af-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 9px 0;
-  border-bottom: 1px solid var(--border);
-}
-.sh-af-cb { width: 20px; height: 20px; flex-shrink: 0; margin-top: 2px; accent-color: var(--sh-accent); }
-.sh-af-main { flex: 1; min-width: 0; }
-.sh-af-name { display: block; font-size: 0.85rem; font-weight: 700; color: var(--text-main); }
-.sh-af-src-row { display: block; font-size: 0.7rem; color: var(--text-muted); margin-top: 2px; line-height: 1.35; }
-.sh-af-val { font-size: 0.95rem; font-weight: 900; color: var(--sh-accent); flex-shrink: 0; }
-.sh-af-note { font-size: 0.72rem; color: var(--text-muted); line-height: 1.45; margin: 10px 0 4px; }
