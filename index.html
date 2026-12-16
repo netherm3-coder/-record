@@ -133,14 +133,14 @@
       </div>
 
       <div class="drawer-group">
-        <!-- Увійшов акаунт, що не є власником (ADMIN_UID у firebase-config.js): лише перегляд -->
+        <!-- Увійшов акаунт, що не є власником (ADMIN_UID у firebase-config.js): лише перегляд; помічнику — Банки -->
         <p class="drawer-note" id="notOwnerNote" hidden>
-          Цей акаунт не власника — лише перегляд.
-          <span class="drawer-note-uid">UID: <span class="selectable" id="notOwnerUid"></span></span>
+          <span id="notOwnerText">Цей акаунт не власника — лише перегляд.</span>
+          <span class="drawer-note-uid" id="notOwnerUidRow">UID: <span class="selectable" id="notOwnerUid"></span></span>
         </p>
         <button type="button" id="adminLoginBtn" class="drawer-row">
           <svg class="drawer-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M9.5 16l4-4-4-4M13.5 12H4" /></svg>
-          <span class="drawer-row-title">Увійти як адмін</span>
+          <span class="drawer-row-title">Увійти</span>
         </button>
         <button type="button" id="logoutBtn" class="drawer-row drawer-row-danger" style="display: none">
           <svg class="drawer-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 16l4-4-4-4M19 12H9" /></svg>
@@ -153,7 +153,7 @@
     <div class="container">
       <!-- form + autocomplete: менеджер паролів браузера пропонує зберегти й сам підставляє -->
       <form id="loginSection" class="card login-card" autocomplete="on" novalidate>
-        <div class="section-title login-title">Вхід адміністратора</div>
+        <div class="section-title login-title">Вхід</div>
         <input type="email" id="loginEmail" name="email" autocomplete="username" inputmode="email" placeholder="Ваш Email" />
         <input
           type="password"

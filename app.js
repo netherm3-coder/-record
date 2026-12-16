@@ -213,12 +213,21 @@ document.getElementById("workoutDate").valueAsDate = new Date();
 // WorkoutTitan, тож «увійшов» ≠ «власник»: інший акаунт бачить сайт як гість.
 const _ADMIN_UID = String(_cfg.ADMIN_UID || "");
 const _isOwner = (u) => !!u && (!_ADMIN_UID || u.uid === _ADMIN_UID);
+// Помічники — CANS_EDITORS { UID: "Ім'я" } у firebase-config.js: їм відкрито лише Банки,
+// решту сайту вони бачать як гість. Захищають дані правила Firestore, а не цей список.
+const _CANS_EDITORS = (() => {
+  const e = _cfg.CANS_EDITORS;
+  if (Array.isArray(e)) return Object.fromEntries(e.map((uid) => [String(uid), ""]));
+  return e && typeof e === "object" ? e : {};
+})();
+const _isCansEditor = (u) => !!u && !!_ADMIN_UID && !_isOwner(u) && Object.prototype.hasOwnProperty.call(_CANS_EDITORS, u.uid);
 
 onAuthStateChanged(auth, (user) => {
   const drawerPhotos = document.getElementById("drawerPhotos");
   const weightPanel = document.getElementById("weightAdminPanel");
   const adminSecretBtn = document.getElementById("adminSecretBtn");
   const owner = _isOwner(user);
+  const cansEditor = _isCansEditor(user);
   window.__isAdmin = owner; // для досягнень: гостям приватні категорії не показуємо
 
   // Сесія зникла, а на цьому телефоні входив адмін — входимо зі збереженого в браузері
@@ -226,11 +235,16 @@ onAuthStateChanged(auth, (user) => {
 
   // Увійшов не власник: лише перегляд, але вийти з акаунта можна.
   // UID у меню — щоб одразу побачити, якщо в firebase-config.js вписано не той.
+  // Помічнику — що йому відкрито, без UID.
   const notOwnerNote = document.getElementById("notOwnerNote");
   if (notOwnerNote) {
     notOwnerNote.hidden = !user || owner;
+    const textEl = document.getElementById("notOwnerText");
+    if (textEl) textEl.textContent = cansEditor ? "Цьому акаунту відкриті лише Банки, решта — перегляд." : "Цей акаунт не власника — лише перегляд.";
+    const uidRow = document.getElementById("notOwnerUidRow");
+    if (uidRow) uidRow.hidden = cansEditor;
     const uidEl = document.getElementById("notOwnerUid");
-    if (uidEl) uidEl.textContent = user && !owner ? user.uid : "";
+    if (uidEl) uidEl.textContent = user && !owner && !cansEditor ? user.uid : "";
   }
 
   if (owner) {
@@ -277,7 +291,7 @@ onAuthStateChanged(auth, (user) => {
   const shootingBtnHide = document.getElementById("shootingBtn");
   if (shootingBtnHide) shootingBtnHide.style.display = "none";
   const cansBtnHide = document.getElementById("cansBtn");
-  if (cansBtnHide) cansBtnHide.style.display = "none";
+  if (cansBtnHide) cansBtnHide.style.display = cansEditor ? "flex" : "none";
   const vybirkoviBtnHide = document.getElementById("vybirkoviBtn");
   if (vybirkoviBtnHide) vybirkoviBtnHide.style.display = "none";
 
@@ -2165,7 +2179,7 @@ listenToWorkouts();
 // людині, а без відповіді ipapi.co всі гості зливались в один запис «unknown».
 {
   const sessionKey = "visitorLogged_" + new Date().toDateString();
-  const OWNER_KEY = "visitorOwner"; // пристрій, на якому входив адмін, — не рахуємо
+  const OWNER_KEY = "visitorOwner"; // пристрій, на якому входив адмін або помічник, — не рахуємо
   const lsGet = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
   const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* noop */ } };
 
@@ -2173,7 +2187,7 @@ listenToWorkouts();
   // тож адміна не сплутаємо з гостем навіть на повільному телефоні.
   let firstAuth = true;
   onAuthStateChanged(auth, (user) => {
-    const owner = _isOwner(user);
+    const owner = _isOwner(user) || _isCansEditor(user);
     if (owner) lsSet(OWNER_KEY, "1");
     if (!firstAuth) return;
     firstAuth = false;
