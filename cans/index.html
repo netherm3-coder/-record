@@ -1,306 +1,111 @@
 <!doctype html>
-<html lang="uk">
+<html lang="uk" data-theme="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark light" />
+    <meta name="theme-color" content="#000000" />
     <title>Банки</title>
     <link rel="icon" type="image/svg+xml" href="../assets/icon.svg" />
-    <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;800;900&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="../style.css" />
+    <link rel="icon" type="image/png" sizes="192x192" href="../assets/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="1024x1024" href="../assets/icon-1024.png" />
+    <script>
+      // Тема — до першого малювання, щоб світла не блимала темною
+      try {
+        if (localStorage.getItem("workoutTheme") === "light") {
+          document.documentElement.setAttribute("data-theme", "light");
+          document.querySelector('meta[name="theme-color"]').setAttribute("content", "#ffffff");
+        }
+      } catch (e) {}
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="../design.css" />
     <link rel="stylesheet" href="cans.css" />
   </head>
   <body>
-    <div class="container">
-      <div class="cn-page-header">
-        <a href="../index.html" class="cn-back">← Назад</a>
-        <h1 class="cn-page-title">🥫 Банки</h1>
-        <button id="themeToggle" class="theme-btn" aria-label="Тема">☀️</button>
-      </div>
+    <header class="appbar">
+      <a href="../index.html" class="icon-btn" aria-label="На головну">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6" /></svg>
+      </a>
+      <h1 class="appbar-title">Банки</h1>
+      <button type="button" id="themeToggle" class="icon-btn" aria-label="Світла тема"></button>
+    </header>
+    <div id="status" class="status" role="status">Перевірка доступу…</div>
 
-      <div id="status" class="status-bar">Перевірка доступу...</div>
+    <!-- Лише для власника -->
+    <main id="cnContent" class="page cn-page" hidden>
+      <nav class="tabs" role="tablist" aria-label="Розділи">
+        <button type="button" class="tab active" data-tab="have" role="tab" aria-selected="true">Колекція<small id="cnCntHave"></small></button>
+        <button type="button" class="tab" data-tab="want" role="tab" aria-selected="false">Хочу<small id="cnCntWant"></small></button>
+        <button type="button" class="tab" data-tab="stats" role="tab" aria-selected="false">Статистика</button>
+      </nav>
 
-      <!-- 404 -->
-      <div id="cn404" class="cn-404">
-        <div class="cn-404-code">404</div>
-        <div class="cn-404-msg">Not Found</div>
-      </div>
-
-      <!-- CONTENT (тільки для адміна) -->
-      <div id="cnContent" class="cn-content">
-
-        <div class="cn-subtabs">
-          <button class="cn-subtab active" data-tab="have">Колекція <span class="cn-subtab-count" id="cnCntHave"></span></button>
-          <button class="cn-subtab" data-tab="want">Хочу <span class="cn-subtab-count" id="cnCntWant"></span></button>
-          <button class="cn-subtab" data-tab="stats">Статистика</button>
-        </div>
-
-        <!-- ==================== КОЛЕКЦІЯ ==================== -->
-        <div id="cnPanelHave" class="cn-panel active">
-          <div class="cn-toolbar">
-            <div class="cn-input-row">
-              <input type="search" id="cnSearch" class="cn-input cn-search" placeholder="Пошук: назва, бренд або штрихкод" autocomplete="off" enterkeyhint="search" />
-              <button type="button" id="cnScanSearch" class="cn-scan-btn" aria-label="Сканувати штрихкод" title="Сканувати штрихкод">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true">
-                  <path stroke-width="2" d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2" />
-                  <path stroke-width="2.2" d="M7.5 8v8M14 8v8" /><path stroke-width="1.2" d="M10.5 8v8M16.8 8v8" />
-                </svg>
-              </button>
-            </div>
-            <div id="cnCheck" class="cn-check" hidden></div>
-            <div class="cn-seg" id="cnSubSeg">
-              <button class="cn-seg-btn active" data-sub="have">Є в колекції</button>
-              <button class="cn-seg-btn" data-sub="tasted">Куштував</button>
-            </div>
-            <div id="cnBrandChips" class="cn-chips"></div>
-            <div class="cn-toolbar-row">
-              <select id="cnSort" class="cn-select" aria-label="Сортування">
-                <option value="new">Спочатку нові</option>
-                <option value="brand">За брендом</option>
-                <option value="rating">За оцінкою</option>
-                <option value="volume">За об'ємом</option>
-              </select>
-              <button id="cnTradeToggle" class="cn-toggle" type="button">🔁 На обмін</button>
-            </div>
+      <!-- КОЛЕКЦІЯ -->
+      <section id="cnPanelHave" class="cn-panel" role="tabpanel" aria-label="Колекція">
+        <label class="search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>
+          <input type="search" id="cnSearch" class="input" placeholder="Назва, бренд або штрихкод" autocomplete="off" enterkeyhint="search" aria-label="Пошук у колекції" />
+          <button type="button" id="cnScanSearch" class="icon-btn icon-btn-sm search-scan" aria-label="Сканувати штрихкод">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7.5 8v8M10.5 8v8M14 8v8M16.5 8v8" /></svg>
+          </button>
+        </label>
+        <div class="cn-row2">
+          <div class="pills" id="cnSubPills" role="group" aria-label="Що показати">
+            <button type="button" class="pill active" data-sub="have">Є в колекції<small id="cnCntHave2"></small></button>
+            <button type="button" class="pill" data-sub="tasted">Куштував<small id="cnCntTasted"></small></button>
           </div>
-          <div id="cnGrid" class="cn-grid"></div>
+          <button type="button" id="cnSortBtn" class="icon-btn icon-btn-sm" aria-label="Сортування">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M4 12h7M4 17h4M17 5v14M14 16l3 3 3-3" /></svg>
+          </button>
         </div>
+        <div id="cnBrandChips" class="pills cn-brands"></div>
+        <div id="cnCheck" class="check" hidden></div>
+        <div id="cnGrid" class="cgrid"></div>
+      </section>
 
-        <!-- ==================== ХОЧУ ==================== -->
-        <div id="cnPanelWant" class="cn-panel">
-          <div id="cnWantBrandChips" class="cn-chips"></div>
-          <div id="cnWantList" class="cn-want-list"></div>
-        </div>
+      <!-- ХОЧУ -->
+      <section id="cnPanelWant" class="cn-panel" role="tabpanel" aria-label="Хочу" hidden>
+        <div id="cnWantBrandChips" class="pills cn-brands"></div>
+        <div id="cnWantList"></div>
+      </section>
 
-        <!-- ==================== СТАТИСТИКА ==================== -->
-        <div id="cnPanelStats" class="cn-panel"></div>
-      </div>
+      <!-- СТАТИСТИКА -->
+      <section id="cnPanelStats" class="cn-panel" role="tabpanel" aria-label="Статистика" hidden></section>
+    </main>
+
+    <div id="cn404" class="cn-404" hidden>
+      <div class="cn-404-code">404</div>
+      <div class="cn-404-msg">Сторінку не знайдено</div>
     </div>
 
-    <button id="cnFab" class="cn-fab" type="button" aria-label="Додати банку" hidden>＋</button>
-
-    <!-- ==================== КАРТКА БАНКИ ==================== -->
-    <div id="cnDetail" class="cn-overlay" aria-hidden="true">
-      <div class="cn-sheet" role="dialog" aria-modal="true" aria-labelledby="cnDetailTitle">
-        <div class="cn-sheet-header">
-          <div class="cn-sheet-title" id="cnDetailTitle"></div>
-          <button class="cn-x" type="button" data-close aria-label="Закрити">&times;</button>
-        </div>
-        <div id="cnDetailBody"></div>
-      </div>
+    <div id="cnFoot" class="cn-foot" hidden>
+      <button type="button" id="cnAddBtn" class="btn btn-primary btn-block">Додати банку</button>
     </div>
 
-    <!-- ==================== ФОРМА ==================== -->
-    <div id="cnForm" class="cn-overlay" aria-hidden="true">
-      <div class="cn-sheet" role="dialog" aria-modal="true" aria-labelledby="cnFormTitle">
-        <div class="cn-sheet-header">
-          <div class="cn-sheet-title" id="cnFormTitle">Нова банка</div>
-          <button class="cn-x" type="button" data-close aria-label="Закрити">&times;</button>
-        </div>
+    <!-- Нижні панелі будує cans.js: форма, картка банки, сортування, вибір -->
+    <div id="cnScrim" class="scrim"></div>
+    <div id="cnSheets"></div>
 
-        <div class="cn-form">
-          <div class="cn-seg cn-status-seg" id="cnStatusSeg">
-            <button type="button" class="cn-seg-btn active" data-status="have">В колекції</button>
-            <button type="button" class="cn-seg-btn" data-status="want">Хочу</button>
-            <button type="button" class="cn-seg-btn" data-status="tasted">Куштував</button>
-          </div>
-
-          <div class="cn-row">
-            <label class="cn-label" for="cnBrand">Бренд</label>
-            <input type="text" id="cnBrand" class="cn-input" list="cnBrandList" placeholder="Напр. Monster" autocomplete="off" autocapitalize="words" />
-            <datalist id="cnBrandList"></datalist>
-            <div id="cnBrandQuick" class="cn-quick"></div>
-          </div>
-
-          <div class="cn-row">
-            <label class="cn-label" for="cnName">Назва / смак</label>
-            <input type="text" id="cnName" class="cn-input" list="cnNameList" placeholder="Напр. Ultra White" autocomplete="off" />
-            <datalist id="cnNameList"></datalist>
-          </div>
-
-          <div class="cn-row">
-            <span class="cn-label">Об'єм</span>
-            <div class="cn-vol-chips" id="cnVolChips">
-              <button type="button" class="cn-vol" data-vol="250">250</button>
-              <button type="button" class="cn-vol" data-vol="330">330</button>
-              <button type="button" class="cn-vol" data-vol="355">355</button>
-              <button type="button" class="cn-vol" data-vol="473">473</button>
-              <button type="button" class="cn-vol" data-vol="500">500</button>
-              <button type="button" class="cn-vol" data-vol="other">Інший</button>
-            </div>
-            <input type="number" id="cnVolOther" class="cn-input cn-vol-other" placeholder="мл" min="1" max="5000" step="1" inputmode="numeric" hidden />
-          </div>
-
-          <div class="cn-row">
-            <span class="cn-label">Фото</span>
-            <div class="cn-photo-row">
-              <div id="cnPhotoPreview" class="cn-photo-preview cn-photo-empty">🥫</div>
-              <div class="cn-photo-btns">
-                <button type="button" class="cn-btn-soft" id="cnCamBtn">📷 Камера</button>
-                <button type="button" class="cn-btn-soft" id="cnGalBtn">🖼️ Галерея</button>
-                <button type="button" class="cn-btn-link" id="cnPhotoRemove" hidden>✕ Прибрати фото</button>
-              </div>
-            </div>
-          </div>
-
-          <details id="cnExtra" class="cn-extra">
-            <summary>Додатково <span class="cn-extra-arrow">▾</span></summary>
-
-            <div class="cn-extra-body">
-              <!-- Хочу -->
-              <div class="cn-row" data-for="want">
-                <span class="cn-label">Пріоритет</span>
-                <div class="cn-seg cn-prio-seg" id="cnPrioSeg">
-                  <button type="button" class="cn-seg-btn" data-prio="1">🔥 Дуже</button>
-                  <button type="button" class="cn-seg-btn active" data-prio="2">⭐ Хочу</button>
-                  <button type="button" class="cn-seg-btn" data-prio="3">💤 Колись</button>
-                </div>
-              </div>
-              <div class="cn-row" data-for="want">
-                <label class="cn-label" for="cnWhere">Де шукати</label>
-                <input type="text" id="cnWhere" class="cn-input" placeholder="Імпорт, OLX, поїздка до Польщі…" autocomplete="off" />
-              </div>
-
-              <div class="cn-split">
-                <div class="cn-row">
-                  <label class="cn-label" for="cnSeries">Серія / лінійка</label>
-                  <input type="text" id="cnSeries" class="cn-input" list="cnSeriesList" placeholder="Ultra, Juiced…" autocomplete="off" />
-                  <datalist id="cnSeriesList"></datalist>
-                </div>
-                <div class="cn-row">
-                  <label class="cn-label" for="cnEdition">Тип випуску</label>
-                  <select id="cnEdition" class="cn-input">
-                    <option value="regular">Звичайна</option>
-                    <option value="limited">Лімітка</option>
-                    <option value="collab">Колаб</option>
-                    <option value="seasonal">Сезонна</option>
-                    <option value="regional">Регіональна</option>
-                  </select>
-                </div>
-              </div>
-
-              <div class="cn-split">
-                <div class="cn-row">
-                  <label class="cn-label" for="cnCountry">Країна маркування</label>
-                  <input type="text" id="cnCountry" class="cn-input" list="cnCountryList" placeholder="Україна" autocomplete="off" />
-                  <datalist id="cnCountryList"></datalist>
-                </div>
-                <div class="cn-row">
-                  <label class="cn-label" for="cnYear">Рік випуску</label>
-                  <input type="number" id="cnYear" class="cn-input" placeholder="2026" min="1980" max="2100" step="1" inputmode="numeric" />
-                </div>
-              </div>
-
-              <div class="cn-row">
-                <label class="cn-label" for="cnBarcode">Штрихкод</label>
-                <div class="cn-input-row">
-                  <input type="text" id="cnBarcode" class="cn-input" placeholder="4820…" inputmode="numeric" autocomplete="off" maxlength="14" />
-                  <button type="button" id="cnScanForm" class="cn-scan-btn" aria-label="Сканувати штрихкод" title="Сканувати штрихкод">
-                    <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-linecap="round" aria-hidden="true">
-                      <path stroke-width="2" d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2" />
-                      <path stroke-width="2.2" d="M7.5 8v8M14 8v8" /><path stroke-width="1.2" d="M10.5 8v8M16.8 8v8" />
-                    </svg>
-                  </button>
-                </div>
-                <div id="cnBarcodeHint" class="cn-hint" hidden></div>
-              </div>
-
-              <!-- В колекції -->
-              <div class="cn-split" data-for="have">
-                <div class="cn-row">
-                  <label class="cn-label" for="cnCondition">Стан</label>
-                  <select id="cnCondition" class="cn-input">
-                    <option value="full">Повна</option>
-                    <option value="empty">Порожня</option>
-                    <option value="bottom">Відкрита знизу</option>
-                    <option value="damaged">Пошкоджена</option>
-                  </select>
-                </div>
-                <div class="cn-row">
-                  <label class="cn-label" for="cnQty">Кількість</label>
-                  <input type="number" id="cnQty" class="cn-input" value="1" min="1" max="999" step="1" inputmode="numeric" />
-                </div>
-              </div>
-
-              <!-- В колекції / Куштував -->
-              <div class="cn-split" data-for="have tasted">
-                <div class="cn-row">
-                  <label class="cn-label" for="cnDate" id="cnDateLabel">Дата придбання</label>
-                  <input type="date" id="cnDate" class="cn-input" />
-                </div>
-                <div class="cn-row">
-                  <label class="cn-label" for="cnPrice">Ціна, ₴</label>
-                  <input type="number" id="cnPrice" class="cn-input" placeholder="0" min="0" step="0.01" inputmode="decimal" />
-                </div>
-              </div>
-              <div class="cn-row" data-for="have tasted">
-                <label class="cn-label" for="cnPlace">Де</label>
-                <input type="text" id="cnPlace" class="cn-input" list="cnPlaceList" placeholder="Магазин, місто" autocomplete="off" />
-                <datalist id="cnPlaceList"></datalist>
-              </div>
-              <div class="cn-row" data-for="have">
-                <label class="cn-label" for="cnGift">Подарунок від</label>
-                <input type="text" id="cnGift" class="cn-input" list="cnGiftList" placeholder="Ім'я" autocomplete="off" />
-                <datalist id="cnGiftList"></datalist>
-              </div>
-
-              <!-- Смак -->
-              <div class="cn-row" data-for="have tasted">
-                <span class="cn-label">Оцінка смаку <span id="cnRatingVal" class="cn-label-val"></span></span>
-                <div class="cn-rating" id="cnRating"></div>
-              </div>
-
-              <div class="cn-split">
-                <div class="cn-row">
-                  <label class="cn-label" for="cnCaffeine">Кофеїн, мг/100 мл</label>
-                  <input type="number" id="cnCaffeine" class="cn-input" placeholder="32" min="0" max="1000" step="0.1" inputmode="decimal" />
-                </div>
-                <div class="cn-row">
-                  <label class="cn-label" for="cnSugar">Цукор</label>
-                  <select id="cnSugar" class="cn-input">
-                    <option value="">—</option>
-                    <option value="sugar">З цукром</option>
-                    <option value="zero">Без цукру</option>
-                  </select>
-                </div>
-              </div>
-
-              <div class="cn-row">
-                <label class="cn-label" for="cnNote">Нотатка</label>
-                <textarea id="cnNote" class="cn-input cn-textarea" rows="2" placeholder="Дизайн, особливості, історія банки…"></textarea>
-              </div>
-            </div>
-          </details>
-
-          <button type="button" id="cnSaveBtn" class="cn-save-btn">Зберегти</button>
-          <button type="button" id="cnSaveNextBtn" class="cn-next-btn">Зберегти й додати ще</button>
-        </div>
-      </div>
-    </div>
-
-    <!-- Діалог вибору -->
-    <div id="cnDialog" class="cn-dialog-overlay" aria-hidden="true">
-      <div class="cn-dialog" role="alertdialog" aria-modal="true" aria-labelledby="cnDialogMsg">
-        <div id="cnDialogMsg" class="cn-dialog-msg"></div>
-        <div id="cnDialogBtns" class="cn-dialog-btns"></div>
-      </div>
-    </div>
-
-    <!-- Перегляд фото на весь екран -->
+    <!-- Фото на весь екран -->
     <div id="cnLightbox" class="cn-lightbox" aria-hidden="true"><img id="cnLightboxImg" alt="" /></div>
 
-    <!-- ==================== СКАНЕР ШТРИХКОДІВ ==================== -->
+    <!-- СКАНЕР ШТРИХКОДІВ (завжди темний: поверх камери) -->
     <div id="cnScan" class="cn-scan" aria-hidden="true" role="dialog" aria-modal="true" aria-labelledby="cnScanTitle">
       <video id="cnScanVideo" class="cn-scan-video" playsinline muted></video>
       <div class="cn-scan-frame" aria-hidden="true"><span class="cn-scan-line"></span></div>
       <div class="cn-scan-top">
         <div class="cn-scan-head">
           <div class="cn-scan-title" id="cnScanTitle">Наведи на штрихкод</div>
-          <button type="button" class="cn-scan-x" id="cnScanClose" aria-label="Закрити">&times;</button>
+          <button type="button" class="cn-scan-x" id="cnScanClose" aria-label="Закрити">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
         </div>
         <!-- Ручне введення — угорі, щоб клавіатура його не закривала -->
         <div id="cnScanManual" class="cn-scan-manual" hidden>
           <div class="cn-scan-manual-row">
-            <input type="text" id="cnScanInput" class="cn-input" inputmode="numeric" maxlength="14" autocomplete="off" placeholder="Цифри під штрихкодом" aria-label="Штрихкод вручну" />
+            <input type="text" id="cnScanInput" inputmode="numeric" maxlength="14" autocomplete="off" placeholder="Цифри під штрихкодом" aria-label="Штрихкод вручну" />
             <button type="button" id="cnScanInputOk" class="cn-scan-ok">Готово</button>
           </div>
           <div id="cnScanManualHint" class="cn-scan-hint" aria-live="polite"></div>
@@ -309,13 +114,29 @@
       <div class="cn-scan-bottom">
         <div id="cnScanMsg" class="cn-scan-msg" role="status" aria-live="polite"></div>
         <div class="cn-scan-bar">
-          <button type="button" class="cn-scan-tool" id="cnScanTorch" hidden aria-pressed="false">🔦 Світло</button>
-          <button type="button" class="cn-scan-tool" id="cnScanZoom" hidden aria-pressed="false">🔍 2×</button>
-          <button type="button" class="cn-scan-tool" id="cnScanPhoto">🖼️ З фото</button>
-          <button type="button" class="cn-scan-tool" id="cnScanType">⌨️ Вручну</button>
+          <button type="button" class="cn-scan-tool" id="cnScanTorch" hidden aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 3h8l-1.5 5h-5zM9.5 8h5v4l-1 9h-3l-1-9zM12 12.5v2.5" /></svg>Світло
+          </button>
+          <button type="button" class="cn-scan-tool" id="cnScanZoom" hidden aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5M8 11h6M11 8v6" /></svg>2×
+          </button>
+          <button type="button" class="cn-scan-tool" id="cnScanPhoto">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><circle cx="9" cy="10" r="1.6" /><path d="M21 16l-5-5-8 8" /></svg>З фото
+          </button>
+          <button type="button" class="cn-scan-tool" id="cnScanType">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="6" width="19" height="12" rx="2" /><path d="M6 10h1M9.5 10h1M13 10h1M16.5 10h1M7 14h10" /></svg>Вручну
+          </button>
         </div>
       </div>
     </div>
+
+    <!-- Підказки для полів форми — лише з твоєї колекції -->
+    <datalist id="cnBrandList"></datalist>
+    <datalist id="cnNameList"></datalist>
+    <datalist id="cnSeriesList"></datalist>
+    <datalist id="cnCountryList"></datalist>
+    <datalist id="cnPlaceList"></datalist>
+    <datalist id="cnGiftList"></datalist>
 
     <input type="file" id="cnFileCam" accept="image/*" capture="environment" hidden />
     <input type="file" id="cnFileGal" accept="image/*" hidden />

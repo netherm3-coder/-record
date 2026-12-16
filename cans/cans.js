@@ -53,16 +53,26 @@ try {
 
 const $ = (id) => document.getElementById(id);
 
-// THEME
+// ================================================================
+//  ТЕМА — ключ «workoutTheme» спільний з усіма сторінками
+// ================================================================
 const themeBtn = $("themeToggle");
-const savedTheme = localStorage.getItem("workoutTheme") || "dark";
-document.documentElement.setAttribute("data-theme", savedTheme);
-themeBtn.innerText = savedTheme === "dark" ? "☀️" : "🌙";
+const THEME_ICON = {
+  sun: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4"/></svg>',
+  moon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.6A8 8 0 1 1 9.4 4a6.4 6.4 0 0 0 10.6 10.6z"/></svg>',
+};
+function _applyTheme(theme) {
+  const dark = theme !== "light";
+  document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+  themeBtn.innerHTML = dark ? THEME_ICON.sun : THEME_ICON.moon;
+  themeBtn.setAttribute("aria-label", dark ? "Світла тема" : "Темна тема");
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#000000" : "#ffffff");
+}
+_applyTheme(localStorage.getItem("workoutTheme") === "light" ? "light" : "dark");
 themeBtn.addEventListener("click", () => {
-  const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
-  document.documentElement.setAttribute("data-theme", next);
+  const next = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
   localStorage.setItem("workoutTheme", next);
-  themeBtn.innerText = next === "dark" ? "☀️" : "🌙";
+  _applyTheme(next);
 });
 
 // ================================================================
@@ -74,11 +84,13 @@ const EDITION_LABEL = { regular: "Звичайна", limited: "Лімітка", 
 const EDITION_BADGE = { limited: "Лімітка", collab: "Колаб", seasonal: "Сезон", regional: "Регіон" };
 const CONDITION_LABEL = { full: "Повна", empty: "Порожня", bottom: "Відкрита знизу", damaged: "Пошкоджена" };
 const SUGAR_LABEL = { sugar: "З цукром", zero: "Без цукру" };
-const PRIO_LABEL = { 1: "🔥 Дуже хочу", 2: "⭐ Хочу", 3: "💤 Колись" };
+const PRIO_LABEL = { 1: "Дуже хочу", 2: "Хочу", 3: "Колись" };
 const STD_VOLUMES = [250, 330, 355, 473, 500];
 const MONTHS = ["січ", "лют", "бер", "кві", "тра", "чер", "лип", "сер", "вер", "жов", "лис", "гру"];
 const MONTHS_FULL = ["Січень", "Лютий", "Березень", "Квітень", "Травень", "Червень",
   "Липень", "Серпень", "Вересень", "Жовтень", "Листопад", "Грудень"];
+const MONTHS_GEN = ["січня", "лютого", "березня", "квітня", "травня", "червня",
+  "липня", "серпня", "вересня", "жовтня", "листопада", "грудня"];
 
 // Назва країни -> ISO-код (для прапорця). Можна вписати й сам код: PL, DE…
 const COUNTRIES = {
@@ -94,14 +106,22 @@ const COUNTRIES = {
   "Північна Македонія": "MK", "Кіпр": "CY", "Мальта": "MT", "Люксембург": "LU",
 };
 
+const ICONS = {
+  can: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5.5c0-1 2.2-1.8 5-1.8s5 .8 5 1.8v13c0 1-2.2 1.8-5 1.8s-5-.8-5-1.8z"/><path d="M7 5.5c0 1 2.2 1.8 5 1.8s5-.8 5-1.8M7 9h10M7 15h10"/></svg>',
+  close: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+  chev: '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>',
+  check: '<svg class="opt-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  scan: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7.5 8v8M10.5 8v8M14 8v8M16.5 8v8"/></svg>',
+};
+const _closeBtn = '<button type="button" class="icon-btn" data-close aria-label="Закрити">' + ICONS.close + "</button>";
+
 // ================================================================
 //  ХЕЛПЕРИ
 // ================================================================
 function _norm(s) { return String(s == null ? "" : s).trim().toLowerCase().replace(/\s+/g, " "); }
 function _esc(s) {
-  return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
-function _escAttr(s) { return _esc(s).replace(/"/g, "&quot;"); }
 function _todayLocal() {
   const d = new Date();
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -109,6 +129,12 @@ function _todayLocal() {
 function _fmtDate(iso) {
   const p = String(iso || "").split("-");
   return p.length === 3 ? p[2] + "." + p[1] + "." + p[0] : String(iso || "");
+}
+// «6 жовтня 2026»
+function _dateLong(iso) {
+  const p = String(iso || "").split("-").map(Number);
+  if (p.length !== 3 || !p[0] || !p[1] || !p[2]) return String(iso || "");
+  return p[2] + " " + MONTHS_GEN[p[1] - 1] + " " + p[0];
 }
 function _num(n) { return (Math.round(n * 100) / 100).toLocaleString("uk-UA"); }
 function _money(n) {
@@ -118,16 +144,18 @@ function _money(n) {
     : v.toLocaleString("uk-UA");
   return s + " ₴";
 }
-function _hash(s) {
-  let h = 0;
-  for (const ch of String(s)) h = (h * 31 + ch.codePointAt(0)) >>> 0;
-  return h;
+// 1 банка, 2 банки, 5 банок
+function _plural(n, forms) {
+  const a = Math.abs(n) % 100;
+  const b = a % 10;
+  if (a > 10 && a < 20) return forms[2];
+  if (b === 1) return forms[0];
+  if (b > 1 && b < 5) return forms[1];
+  return forms[2];
 }
-function _initials(brand) {
-  const words = String(brand || "?").trim().split(/\s+/).filter(Boolean);
-  if (words.length > 1) return (words[0][0] + words[1][0]).toUpperCase();
-  return String(words[0] || "?").slice(0, 2).toUpperCase();
-}
+const F_CAN = ["банка", "банки", "банок"];
+const F_DUP = ["дубль", "дублі", "дублів"];
+const F_RATE = ["оцінка", "оцінки", "оцінок"];
 function _countryCode(name) {
   const n = String(name || "").trim();
   if (/^[A-Za-z]{2}$/.test(n)) return n.toUpperCase();
@@ -141,7 +169,7 @@ function _flag(name) {
 }
 function _qty(c) { return Math.max(1, parseInt(c.qty) || 1); }
 function _vol(c) { return parseInt(c.volume) || 0; }
-function _title(c) { return (c.brand || "") + " " + (c.name || ""); }
+function _title(c) { return ((c.brand || "") + " " + (c.name || "")).trim(); }
 function _dateOf(c) {
   if (c.acquiredDate) return c.acquiredDate;
   if (c.createdAt) {
@@ -182,6 +210,9 @@ function _download(filename, blob) {
 // ================================================================
 let _uid = null;
 let _cans = [];
+let _loaded = false;
+let _loadErr = false;
+let _pending = false;      // є зміни, які ще не дійшли до хмари
 let _thumbs = {};          // canId -> dataURL мініатюри
 const _fullCache = {};     // canId -> dataURL повного фото
 let _tab = "have";
@@ -193,16 +224,7 @@ const _f = {
   trade: false,
   wantBrand: "",
 };
-let _form = { mode: "new", id: null };  // mode: new | edit | buy | promote
-let _formStatus = "have";
-let _formVolume = 0;       // -1 = «Інший»
-let _formRating = 0;
-let _formPrio = 2;
-let _formPhoto = null;     // { thumb, full }
-let _formPhotoRemoved = false;
-let _photoBusy = false;
-let _saving = false;
-let _detailId = null;
+let _form = null;          // відкрита форма: { rec, mode, id, status, volume, rating, prio, photo, photoRemoved, hasPhoto, photoBusy, saving }
 let _inited = false;
 let _statsDirty = true;
 let _monthSel = -1;
@@ -210,31 +232,49 @@ let _unsubCans = null;
 let _unsubThumbs = null;
 
 // ================================================================
-//  AUTH GATE
+//  РЯДОК СТАНУ під шапкою
+// ================================================================
+const _statusEl = $("status");
+let _statusLock = false;   // поки йде відновлення з копії — показуємо прогрес
+function _setStatus(text, kind) {
+  _statusEl.textContent = text;
+  _statusEl.className = "status" + (kind ? " status-" + kind : "");
+}
+function _statusIdle() {
+  if (_statusLock) return;
+  if (_loadErr) _setStatus("Немає доступу до колекції — перевір правила Firestore", "err");
+  else if (navigator.onLine === false) _setStatus("Офлайн — синхронізується, коли буде мережа", "warn");
+  else if (!_loaded) _setStatus("Завантаження колекції…", "");
+  else if (_pending) _setStatus("Синхронізація…", "");
+  else _setStatus("Синхронізовано", "ok");
+}
+window.addEventListener("online", () => { if (_inited) _statusIdle(); });
+window.addEventListener("offline", () => { if (_inited) _statusIdle(); });
+
+// ================================================================
+//  ДОСТУП
 // ================================================================
 onAuthStateChanged(auth, (user) => {
-  const status = $("status");
-  const content = $("cnContent");
-  const nf = $("cn404");
-
   if (!_isOwner(user)) {
-    content.classList.remove("visible");
-    nf.classList.add("visible");
-    status.style.display = "none";
-    $("cnFab").hidden = true;
+    _closeAll();
+    $("cnContent").hidden = true;
+    $("cnFoot").hidden = true;
+    $("cn404").hidden = false;
+    _statusEl.hidden = true;
+    themeBtn.hidden = true;
     return;
   }
-
   _uid = user.uid;
-  nf.classList.remove("visible");
-  content.classList.add("visible");
-  status.style.display = "";
-  status.innerText = "Завантаження колекції...";
-
+  $("cn404").hidden = true;
+  _statusEl.hidden = false;
+  themeBtn.hidden = false;
+  $("cnContent").hidden = false;
   if (!_inited) {
     _inited = true;
     _initUI();
   }
+  _syncFoot();
+  _statusIdle();
   _listen();
 });
 
@@ -244,17 +284,22 @@ onAuthStateChanged(auth, (user) => {
 function _listen() {
   if (_unsubCans) return;
 
-  _unsubCans = onSnapshot(collection(db, "cans"), (snap) => {
+  _unsubCans = onSnapshot(collection(db, "cans"), { includeMetadataChanges: true }, (snap) => {
+    _pending = !!(snap.metadata && snap.metadata.hasPendingWrites);
     _cans = snap.docs
       .map((d) => Object.assign({ id: d.id }, d.data()))
       .filter((c) => !c.userId || c.userId === _uid);
+    _loaded = true;
+    _loadErr = false;
     _statsDirty = true;
     _renderAll();
-    $("status").innerText = "Хмара синхронізована";
+    _statusIdle();
   }, (err) => {
     console.error("cans:", err);
-    $("cnGrid").innerHTML = '<div class="cn-err">Немає доступу до колекції. Додай у Firestore rules правила для <b>cans</b> і <b>can_photos</b>.</div>';
-    $("status").innerText = "Помилка доступу";
+    _loaded = true;
+    _loadErr = true;
+    $("cnGrid").innerHTML = '<div class="empty">Немає доступу до колекції. Додай у правила Firestore доступ до cans і can_photos.</div>';
+    _statusIdle();
   });
 
   _unsubThumbs = onSnapshot(query(collection(db, "can_photos"), where("kind", "==", "t")), (snap) => {
@@ -266,13 +311,13 @@ function _listen() {
     _thumbs = map;
     _renderHave();
     _renderWant();
-    if (_detailId) _refreshDetailThumb();
+    _refreshSheets();
   }, (err) => console.warn("can_photos:", err));
 }
 
 // Запис батчу: не чекаємо сервер довше 2,5 с — офлайн запис уже лежить у кеші
 // й піде в хмару, коли з'явиться мережа. Повертає "ok" або "slow".
-const SLOW_NOTE = " · офлайн: синхронізується, коли буде мережа";
+const SLOW_NOTE = " · офлайн, синхронізується пізніше";
 async function _commit(batch) {
   const p = batch.commit();
   const res = await Promise.race([
@@ -283,197 +328,265 @@ async function _commit(batch) {
   return res;
 }
 
+// ================================================================
+//  ТОСТ
+// ================================================================
+let _toastEl = null;
+let _toastTimer = 0;
+function _toast(msg, kind) {
+  if (!_toastEl) {
+    _toastEl = document.createElement("div");
+    _toastEl.className = "toast";
+    _toastEl.setAttribute("role", "status");
+    document.body.appendChild(_toastEl);
+  }
+  _toastEl.textContent = msg;
+  _toastEl.classList.toggle("err", kind === "err");
+  _toastEl.classList.remove("show");
+  void _toastEl.offsetWidth;
+  _toastEl.classList.add("show");
+  clearTimeout(_toastTimer);
+  _toastTimer = setTimeout(() => _toastEl.classList.remove("show"), kind === "err" ? 3800 : 2400);
+}
 function _toastErr(err) {
   console.error(err);
   if (err && err.code === "permission-denied") {
-    _toast("Доступ заборонено — перевір Firestore rules для cans / can_photos", "err");
+    _toast("Доступ заборонено — перевір правила Firestore для cans і can_photos", "err");
   } else {
     _toast("Помилка: " + (err && err.message ? err.message : err), "err");
   }
 }
 
 // ================================================================
+//  ШАРИ: нижні панелі, сканер і фото на весь екран — один стек.
+//  «Назад» на телефоні закриває верхній шар, а не сторінку.
+// ================================================================
+const _layers = [];        // [{ el, kind: "sheet" | "full", mode, render?, onClick?, onClose? }]
+let _histArmed = false;
+let _ignorePop = 0;
+const _top = () => _layers[_layers.length - 1] || null;
+
+function _pushLayer(rec) {
+  _layers.push(rec);
+  rec.el.style.zIndex = String(50 + _layers.length * 2);
+  _syncScrim();
+  document.body.classList.add("no-scroll");
+  if (!_histArmed) {
+    try { history.pushState({ cnLayer: 1 }, ""); _histArmed = true; } catch (e) { _histArmed = false; }
+  }
+}
+
+function _openSheet(opts = {}) {
+  const el = document.createElement("div");
+  el.className = "sheet" + (opts.tall ? " tall" : "");
+  el.setAttribute("role", "dialog");
+  el.setAttribute("aria-modal", "true");
+  el.tabIndex = -1;
+  $("cnSheets").appendChild(el);
+  const rec = Object.assign({ el, kind: "sheet", mode: "view" }, opts);
+  _pushLayer(rec);
+  el.addEventListener("click", (e) => {
+    if (e.target.closest("[data-close]")) { _closeLayer(rec); return; }
+    if (rec.onClick) rec.onClick(e);
+  });
+  el.focus({ preventScroll: true });
+  el.getBoundingClientRect();     // щоб перехід спрацював
+  requestAnimationFrame(() => el.classList.add("open"));
+  return rec;
+}
+
+function _openFull(el, opts = {}) {
+  const rec = Object.assign({ el, kind: "full" }, opts);
+  _pushLayer(rec);
+  el.classList.add("visible");
+  el.setAttribute("aria-hidden", "false");
+  return rec;
+}
+
+function _setSheet(rec, html) {
+  rec.el.innerHTML = '<div class="sheet-handle"></div>' + html;
+  const body = rec.el.querySelector(".sheet-body");
+  if (body) body.scrollTop = 0;
+}
+
+// Затемнення — під найвищою нижньою панеллю
+function _syncScrim() {
+  const scrim = $("cnScrim");
+  const sheet = _layers.slice().reverse().find((r) => r.kind === "sheet");
+  if (sheet) {
+    scrim.style.zIndex = String(parseInt(sheet.el.style.zIndex, 10) - 1);
+    scrim.classList.add("show");
+  } else {
+    scrim.classList.remove("show");
+  }
+}
+
+// false — відкритих шарів немає
+function _closeTop(fromPop) {
+  const rec = _layers.pop();
+  if (!rec) return false;
+  if (rec.kind === "sheet") {
+    rec.el.classList.remove("open");
+    setTimeout(() => rec.el.remove(), 240);
+  } else {
+    rec.el.classList.remove("visible");
+    rec.el.setAttribute("aria-hidden", "true");
+  }
+  if (rec.onClose) rec.onClose();
+  _syncScrim();
+  const top = _top();
+  if (top) {
+    top.el.focus({ preventScroll: true });
+  } else {
+    document.body.classList.remove("no-scroll");
+    if (fromPop === true) _histArmed = false;
+    else if (_histArmed) {
+      _histArmed = false;
+      _ignorePop++;
+      try { history.back(); } catch (e) { _ignorePop--; }
+    }
+  }
+  return true;
+}
+function _closeLayer(rec) { if (rec && _top() === rec) _closeTop(); }
+function _closeAll() { while (_layers.length) _closeTop(); }
+
+function _onPop() {
+  if (_ignorePop > 0) { _ignorePop--; return; }
+  if (!_layers.length) { _histArmed = false; return; }
+  _closeTop(true);
+  if (_layers.length) {
+    try { history.pushState({ cnLayer: 1 }, ""); _histArmed = true; } catch (e) { _histArmed = false; }
+  }
+}
+
+// Дані змінилися — оновлюємо відкриті картки (форми не чіпаємо)
+function _refreshSheets() {
+  _layers.slice().forEach((rec) => { if (rec.kind === "sheet" && rec.mode === "view" && rec.render) rec.render(); });
+}
+
+// Вибір із кількох варіантів — панеллю знизу. Закрили панель — "cancel".
+// options: [[ключ, підпис, "primary" | "danger" | ""], …]
+function _choice(title, msg, options) {
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (k) => { if (!done) { done = true; resolve(k); } };
+    const rec = _openSheet();
+    rec.onClose = () => finish("cancel");
+    _setSheet(rec,
+      '<div class="sheet-head"><span class="sheet-title">' + _esc(title) + "</span>" + _closeBtn + "</div>" +
+      '<div class="sheet-body">' + (msg ? '<div class="sheet-msg">' + _esc(msg) + "</div>" : "") +
+      '<div class="choice">' + options.map((o, i) => {
+        const cls = o[0] === "cancel" ? "btn-ghost" : (o[2] === "danger" ? "btn-danger" : (i === 0 ? "btn-primary" : "btn-secondary"));
+        return '<button type="button" class="btn btn-block ' + cls + '" data-k="' + _esc(o[0]) + '">' + _esc(o[1]) + "</button>";
+      }).join("") + "</div></div>");
+    rec.onClick = (e) => {
+      const b = e.target.closest("[data-k]");
+      if (!b) return;
+      finish(b.dataset.k);
+      _closeLayer(rec);
+    };
+  });
+}
+
+// ================================================================
 //  ІНІЦІАЛІЗАЦІЯ UI
 // ================================================================
 function _initUI() {
-  // Вкладки
-  document.querySelectorAll(".cn-subtab").forEach((b) => {
-    b.addEventListener("click", () => _switchTab(b.dataset.tab));
-  });
+  document.querySelectorAll(".tabs .tab").forEach((b) => b.addEventListener("click", () => _switchTab(b.dataset.tab)));
 
-  // Панель колекції
   let searchTimer = null;
   $("cnSearch").addEventListener("input", () => {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => { _f.q = $("cnSearch").value; _renderHave(); }, 120);
   });
-  document.querySelectorAll("#cnSubSeg .cn-seg-btn").forEach((b) => {
-    b.addEventListener("click", () => {
-      _f.sub = b.dataset.sub;
-      _f.brand = "";
-      document.querySelectorAll("#cnSubSeg .cn-seg-btn").forEach((x) => x.classList.toggle("active", x === b));
-      _renderHave();
-    });
-  });
-  const sortEl = $("cnSort");
-  sortEl.value = _f.sort;
-  sortEl.addEventListener("change", () => {
-    _f.sort = sortEl.value;
-    localStorage.setItem("cnSort", _f.sort);
+  $("cnSearch").addEventListener("keydown", (e) => { if (e.key === "Enter") e.target.blur(); });
+  $("cnSubPills").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-sub]");
+    if (!b || b.dataset.sub === _f.sub) return;
+    _f.sub = b.dataset.sub;
+    _f.brand = "";
     _renderHave();
   });
-  $("cnTradeToggle").addEventListener("click", () => {
-    _f.trade = !_f.trade;
-    $("cnTradeToggle").classList.toggle("active", _f.trade);
-    _renderHave();
-  });
+  $("cnSortBtn").addEventListener("click", _openSort);
   $("cnBrandChips").addEventListener("click", (e) => {
-    const chip = e.target.closest(".cn-chip");
+    const chip = e.target.closest("[data-brand]");
     if (!chip) return;
     _f.brand = chip.dataset.brand === _f.brand ? "" : chip.dataset.brand;
     _renderHave();
   });
   $("cnWantBrandChips").addEventListener("click", (e) => {
-    const chip = e.target.closest(".cn-chip");
+    const chip = e.target.closest("[data-brand]");
     if (!chip) return;
     _f.wantBrand = chip.dataset.brand === _f.wantBrand ? "" : chip.dataset.brand;
     _renderWant();
   });
 
-  // Сітка / список — делегування
   $("cnGrid").addEventListener("click", (e) => {
-    const tile = e.target.closest(".cn-tile");
+    const tile = e.target.closest(".tile[data-id]");
     if (tile) _openDetail(tile.dataset.id);
   });
   $("cnWantList").addEventListener("click", (e) => {
-    const buy = e.target.closest(".cn-buy-btn");
-    if (buy) { e.stopPropagation(); _openForm({ mode: "buy", id: buy.dataset.id }); return; }
-    const item = e.target.closest(".cn-want-item");
-    if (item) _openDetail(item.dataset.id);
+    const buy = e.target.closest("[data-buy]");
+    if (buy) { _openForm({ mode: "buy", id: buy.dataset.buy }); return; }
+    const item = e.target.closest("[data-open]");
+    if (item) _openDetail(item.dataset.open);
   });
   $("cnCheck").addEventListener("click", (e) => {
-    const add = e.target.closest(".cn-check-add");
-    if (add) _openForm({ mode: "new", status: "have", barcode: add.dataset.barcode });
+    const add = e.target.closest("[data-add-barcode]");
+    if (add) { _openForm({ mode: "new", status: "have", barcode: add.dataset.addBarcode }); return; }
     const open = e.target.closest("[data-open]");
     if (open) _openDetail(open.dataset.open);
   });
+  $("cnPanelStats").addEventListener("click", _onStatsClick);
 
-  // FAB
-  $("cnFab").hidden = false;
-  $("cnFab").addEventListener("click", () => {
+  $("cnAddBtn").addEventListener("click", () => {
     const st = _tab === "want" ? "want" : (_f.sub === "tasted" ? "tasted" : "have");
     _openForm({ mode: "new", status: st });
   });
 
-  // Шторки
-  document.querySelectorAll(".cn-overlay").forEach((ov) => {
-    ov.addEventListener("click", (e) => {
-      if (e.target === ov || e.target.closest("[data-close]")) _closeOverlay(ov);
-    });
+  $("cnScrim").addEventListener("click", () => { if (_top() && _top().kind === "sheet") _closeTop(); });
+  $("cnLightbox").addEventListener("click", () => { const t = _top(); if (t && t.el === $("cnLightbox")) _closeTop(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && _layers.length) { e.preventDefault(); _closeTop(); }
   });
-  $("cnLightbox").addEventListener("click", () => _closeOverlay($("cnLightbox")));
-  window.addEventListener("popstate", _onPopState);
+  window.addEventListener("popstate", _onPop);
 
-  _initForm();
+  // Фото для форми
+  $("cnFileCam").addEventListener("change", (e) => _onPhotoPicked(e.target));
+  $("cnFileGal").addEventListener("change", (e) => _onPhotoPicked(e.target));
+  $("cnFileImport").addEventListener("change", () => {
+    const file = $("cnFileImport");
+    const f = file.files && file.files[0];
+    file.value = "";
+    if (f) _importJSON(f);
+  });
+
   _initScanner();
-  _switchTab("have");
+  _switchTab("have", true);
 }
 
-function _switchTab(tab) {
+function _switchTab(tab, force) {
+  if (tab === _tab && !force) return;
   _tab = tab;
-  document.querySelectorAll(".cn-subtab").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
-  $("cnPanelHave").classList.toggle("active", tab === "have");
-  $("cnPanelWant").classList.toggle("active", tab === "want");
-  $("cnPanelStats").classList.toggle("active", tab === "stats");
-  $("cnFab").hidden = tab === "stats" || !_inited;
-  if (tab === "stats" && _statsDirty) { _renderStats(); _statsDirty = false; }
-}
-
-// ================================================================
-//  ШТОРКИ + кнопка «Назад» на телефоні закриває шторку, а не сторінку
-// ================================================================
-const _overlayStack = [];
-let _ignorePop = 0;
-
-function _openOverlay(el) {
-  if (_overlayStack.includes(el)) return;
-  el.classList.add("visible");
-  el.setAttribute("aria-hidden", "false");
-  _overlayStack.push(el);
-  document.body.style.overflow = "hidden";
-  el._cnPushed = false;
-  try {
-    history.pushState({ cnOverlay: _overlayStack.length }, "");
-    el._cnPushed = true;
-  } catch (e) { /* без історії — просто шторка */ }
-}
-
-function _closeOverlay(el, fromPop) {
-  const i = _overlayStack.lastIndexOf(el);
-  if (i === -1) return;
-  _overlayStack.splice(i, 1);
-  el.classList.remove("visible");
-  el.setAttribute("aria-hidden", "true");
-  if (!_overlayStack.length) document.body.style.overflow = "";
-  if (el.id === "cnDetail") _detailId = null;
-  if (el.id === "cnScan") _scanStop();
-  if (!fromPop && el._cnPushed) {
-    _ignorePop++;
-    history.back();
-  }
-  el._cnPushed = false;
-}
-
-function _onPopState() {
-  if (_ignorePop > 0) { _ignorePop--; return; }
-  const top = _overlayStack[_overlayStack.length - 1];
-  if (top) _closeOverlay(top, true);
-}
-
-// ================================================================
-//  ДІАЛОГ ВИБОРУ (замість confirm, коли варіантів більше двох)
-// ================================================================
-function _choice(msg, options) {
-  return new Promise((resolve) => {
-    const ov = $("cnDialog");
-    const box = $("cnDialogBtns");
-    $("cnDialogMsg").textContent = msg;
-    box.innerHTML = options.map((o, i) => {
-      const cls = o[2] || (i === 0 ? "primary" : (o[0] === "cancel" ? "ghost" : ""));
-      return '<button type="button" class="cn-dlg-btn ' + cls + '" data-k="' + _escAttr(o[0]) + '">' + _esc(o[1]) + "</button>";
-    }).join("");
-    ov.classList.add("visible");
-    ov.setAttribute("aria-hidden", "false");
-    const done = (k) => {
-      ov.classList.remove("visible");
-      ov.setAttribute("aria-hidden", "true");
-      ov.onclick = null;
-      box.innerHTML = "";
-      resolve(k);
-    };
-    box.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => done(b.dataset.k)));
-    ov.onclick = (e) => { if (e.target === ov) done("cancel"); };
-    const first = box.querySelector("button");
-    if (first) first.focus();
+  document.querySelectorAll(".tabs .tab").forEach((b) => {
+    const on = b.dataset.tab === tab;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-selected", on ? "true" : "false");
   });
+  $("cnPanelHave").hidden = tab !== "have";
+  $("cnPanelWant").hidden = tab !== "want";
+  $("cnPanelStats").hidden = tab !== "stats";
+  _syncFoot();
+  if (!force) window.scrollTo(0, 0);
+  if (tab === "stats" && _statsDirty) _renderStats();
 }
 
-// ================================================================
-//  TOAST
-// ================================================================
-function _toast(msg, kind) {
-  const old = $("cnToast");
-  if (old) old.remove();
-  const t = document.createElement("div");
-  t.id = "cnToast";
-  t.className = "cn-toast" + (kind === "err" ? " cn-toast-err" : "");
-  t.textContent = msg;
-  document.body.appendChild(t);
-  requestAnimationFrame(() => t.classList.add("show"));
-  setTimeout(() => {
-    t.classList.remove("show");
-    setTimeout(() => t.remove(), 300);
-  }, kind === "err" ? 3800 : 2400);
+// «Додати банку» — на колекції й «Хочу»; у статистиці не потрібна
+function _syncFoot() {
+  const show = !$("cnContent").hidden && _tab !== "stats";
+  $("cnFoot").hidden = !show;
+  document.body.classList.toggle("cn-has-foot", show);
 }
 
 // ================================================================
@@ -482,25 +595,23 @@ function _toast(msg, kind) {
 function _renderAll() {
   const have = _cans.filter((c) => c.status === "have").length;
   const want = _cans.filter((c) => c.status === "want").length;
+  const tasted = _cans.filter((c) => c.status === "tasted").length;
   $("cnCntHave").textContent = have ? have : "";
   $("cnCntWant").textContent = want ? want : "";
+  $("cnCntHave2").textContent = have ? have : "";
+  $("cnCntTasted").textContent = tasted ? tasted : "";
   _renderHave();
   _renderWant();
-  if (_tab === "stats") { _renderStats(); _statsDirty = false; }
-  if (_detailId) _renderDetail();
+  if (_tab === "stats") _renderStats();
+  _refreshSheets();
   _rebuildDatalists();
-}
-
-function _placeholder(c) {
-  const h = _hash(_norm(c.brand)) % 360;
-  return '<div class="cn-ph" style="--h:' + h + '">' + _esc(_initials(c.brand)) + "</div>";
 }
 
 function _imgHtml(c) {
   const t = _thumbs[c.id];
-  if (t) return '<img src="' + t + '" alt="" loading="lazy" decoding="async" />';
-  if (c.hasPhoto) return '<div class="cn-ph cn-ph-loading"></div>';
-  return _placeholder(c);
+  if (t) return '<img src="' + t + '" alt="" decoding="async" />';
+  if (c.hasPhoto) return '<span class="ph-loading"></span>';
+  return '<span class="ph">' + ICONS.can + "</span>";
 }
 
 function _brandCounts(list) {
@@ -508,7 +619,7 @@ function _brandCounts(list) {
   list.forEach((c) => {
     const k = _norm(c.brand);
     if (!k) return;
-    if (!map[k]) map[k] = { key: k, label: c.brand.trim(), n: 0 };
+    if (!map[k]) map[k] = { key: k, label: String(c.brand).trim(), n: 0 };
     map[k].n++;
   });
   return Object.values(map).sort((a, b) => b.n - a.n || a.label.localeCompare(b.label, "uk"));
@@ -517,10 +628,10 @@ function _brandCounts(list) {
 function _chipsHtml(list, active) {
   const brands = _brandCounts(list);
   if (brands.length < 2 && !active) return "";
-  return '<button type="button" class="cn-chip' + (active ? "" : " active") + '" data-brand="">Усі<b>' + list.length + "</b></button>" +
+  return '<button type="button" class="pill-sub' + (active ? "" : " active") + '" data-brand="">Усі<small>' + list.length + "</small></button>" +
     brands.map((b) =>
-      '<button type="button" class="cn-chip' + (active === b.key ? " active" : "") + '" data-brand="' + _escAttr(b.key) + '">' +
-        _esc(b.label) + "<b>" + b.n + "</b></button>").join("");
+      '<button type="button" class="pill-sub' + (active === b.key ? " active" : "") + '" data-brand="' + _esc(b.key) + '">' +
+        _esc(b.label) + "<small>" + b.n + "</small></button>").join("");
 }
 
 function _matches(c, q) {
@@ -543,51 +654,58 @@ function _sorted(list, mode) {
 function _renderHave() {
   const grid = $("cnGrid");
   if (!grid) return;
-  const base = _cans.filter((c) => c.status === _f.sub);
+  document.querySelectorAll("#cnSubPills [data-sub]").forEach((b) => b.classList.toggle("active", b.dataset.sub === _f.sub));
+  if (_f.sub !== "have") _f.trade = false;
+  $("cnSortBtn").classList.toggle("on", _f.trade);
+  $("cnSortBtn").setAttribute("aria-label", _f.trade ? "Сортування (лише дублі)" : "Сортування");
 
+  const base = _cans.filter((c) => c.status === _f.sub);
   if (_f.brand && !base.some((c) => _norm(c.brand) === _f.brand)) _f.brand = "";
   $("cnBrandChips").innerHTML = _chipsHtml(base, _f.brand);
 
   let list = base;
   if (_f.brand) list = list.filter((c) => _norm(c.brand) === _f.brand);
-  if (_f.trade && _f.sub === "have") list = list.filter((c) => _qty(c) > 1);
+  if (_f.trade) list = list.filter((c) => _qty(c) > 1);
   const q = _norm(_f.q);
   if (q) list = list.filter((c) => _matches(c, q));
   list = _sorted(list, _f.sort);
 
-  $("cnTradeToggle").hidden = _f.sub !== "have";
   _renderCheck(q);
 
+  if (!_loaded) { grid.innerHTML = '<div class="empty">Завантаження…</div>'; return; }
+  if (_loadErr) return;
   if (!_cans.length) {
-    grid.innerHTML = '<div class="cn-empty">Колекція порожня.<br>Натисни <b>＋</b> унизу й додай першу банку.</div>';
+    grid.innerHTML = '<div class="empty">Колекція порожня. Натисни «Додати банку» внизу.</div>';
     return;
   }
   if (!list.length) {
+    // Штрихкоду немає — це вже сказала картка перевірки вище
+    if (!$("cnCheck").hidden) { grid.innerHTML = ""; return; }
     const msg = q ? "Нічого не знайдено." :
       (_f.trade ? "Дублів на обмін поки немає." :
         (_f.sub === "tasted" ? "Тут будуть енергетики, які куштував, але банку не залишив." : "У колекції поки порожньо."));
-    grid.innerHTML = '<div class="cn-empty">' + msg + "</div>";
+    grid.innerHTML = '<div class="empty">' + msg + "</div>";
     return;
   }
 
   grid.innerHTML = list.map((c) => {
-    const left = c.status === "have" && _qty(c) > 1 ? '<span class="cn-b cn-b-qty">×' + _qty(c) + "</span>" : "<span></span>";
+    const left = c.status === "have" && _qty(c) > 1 ? '<span class="tag tag-l">×' + _qty(c) + "</span>" : "";
     let right = "";
-    if (_isSpecial(c)) right = '<span class="cn-b cn-b-ltd">' + EDITION_BADGE[c.edition] + "</span>";
-    else if (parseFloat(c.rating) > 0) right = '<span class="cn-b">★' + _num(parseFloat(c.rating)) + "</span>";
+    if (_isSpecial(c)) right = '<span class="tag tag-r">' + EDITION_BADGE[c.edition] + "</span>";
+    else if (parseFloat(c.rating) > 0) right = '<span class="tag tag-r">★ ' + _num(parseFloat(c.rating)) + "</span>";
     const sub = [c.brand, _vol(c) ? _vol(c) : ""].filter(Boolean).join(" · ");
     // Прапорець — лише для імпорту: українське маркування не підсвічуємо
     const cc = _countryCode(c.country);
-    const flag = cc && cc !== "UA" ? '<span class="cn-flag" title="' + _escAttr(c.country) + '">' + _flag(c.country) + "</span>" : "";
-    return '<button type="button" class="cn-tile" data-id="' + _escAttr(c.id) + '">' +
-      '<div class="cn-tile-img">' + _imgHtml(c) + '<div class="cn-badges">' + left + right + "</div>" + flag + "</div>" +
-      '<div class="cn-tile-name">' + _esc(c.name) + "</div>" +
-      '<div class="cn-tile-sub">' + _esc(sub) + "</div>" +
+    const flag = cc && cc !== "UA" ? '<span class="tile-flag" title="' + _esc(c.country) + '">' + _flag(c.country) + "</span>" : "";
+    return '<button type="button" class="tile" data-id="' + _esc(c.id) + '" aria-label="' + _esc(_title(c) + (_vol(c) ? ", " + _vol(c) + " мл" : "")) + '">' +
+      '<span class="tile-img">' + _imgHtml(c) + left + right + flag + "</span>" +
+      '<span class="tile-name">' + _esc(c.name || c.brand || "—") + "</span>" +
+      '<span class="tile-sub">' + _esc(sub) + "</span>" +
     "</button>";
   }).join("");
 }
 
-// Перевірка штрихкоду в магазині: вводиш цифри в пошук
+// Перевірка штрихкоду в магазині: цифри в пошуку або сканер
 function _renderCheck(q) {
   const box = $("cnCheck");
   const code = String(q || "").replace(/\s+/g, "");
@@ -595,29 +713,58 @@ function _renderCheck(q) {
   const key = _bcKey(code);
   const hits = _cans.filter((c) => c.barcode && _bcKey(c.barcode) === key);
   box.hidden = false;
-  box.className = "cn-check";
+  const head = '<div class="check-code">Штрихкод ' + _esc(code) + "</div>";
   if (!hits.length) {
-    box.innerHTML = "🆕 Штрихкоду <b>" + _esc(code) + "</b> у тебе немає." +
-      '<br><button type="button" class="cn-check-add" data-barcode="' + _escAttr(code) + '">＋ Додати банку</button>';
+    box.innerHTML = head + '<div class="check-title">Немає в колекції</div>' +
+      '<button type="button" class="btn btn-secondary btn-block" data-add-barcode="' + _esc(code) + '">Додати банку з цим штрихкодом</button>';
     return;
   }
   const have = hits.filter((c) => c.status === "have");
   const want = hits.filter((c) => c.status === "want");
   const tasted = hits.filter((c) => c.status === "tasted");
-  const line = (c, extra) => '<span data-open="' + _escAttr(c.id) + '" style="text-decoration:underline dotted;cursor:pointer">' +
-    _esc(_title(c)) + (_vol(c) ? " · " + _vol(c) + " мл" : "") + "</span>" + (extra || "");
-  const parts = [];
-  if (have.length) {
-    box.classList.add("cn-check-have");
-    parts.push("✅ Вже є: " + have.map((c) => line(c, " ×" + _qty(c))).join(", "));
-  }
-  if (want.length) {
-    if (!have.length) box.classList.add("cn-check-want");
-    parts.push("⭐ У «Хочу»: " + want.map((c) => line(c)).join(", "));
-  }
-  if (tasted.length) parts.push("👅 Куштував: " + tasted.map((c) => line(c, parseFloat(c.rating) > 0 ? " ★" + _num(parseFloat(c.rating)) : "")).join(", "));
-  parts.push('<span style="opacity:.75;font-weight:600">Лімітований дизайн може мати той самий штрихкод, що й звичайна банка.</span>');
-  box.innerHTML = parts.join("<br>");
+  let title, cls;
+  if (have.length) { title = "Уже є в колекції"; cls = "ok"; }
+  else if (want.length) { title = "Є у «Хочу» — бери"; cls = "warn"; }
+  else { title = "Уже куштував"; cls = ""; }
+  const row = (c, right) => '<button type="button" class="check-row" data-open="' + _esc(c.id) + '"><span>' +
+    _esc(_title(c) + (_vol(c) ? " · " + _vol(c) + " мл" : "")) + "</span><span>" + right + "</span></button>";
+  box.innerHTML = head + '<div class="check-title ' + cls + '">' + title + "</div>" +
+    '<div class="check-rows">' +
+      have.map((c) => row(c, "×" + _qty(c))).join("") +
+      want.map((c) => row(c, "у «Хочу»")).join("") +
+      tasted.map((c) => row(c, parseFloat(c.rating) > 0 ? "★ " + _num(parseFloat(c.rating)) : "куштував")).join("") +
+    "</div>" +
+    '<div class="check-note">Лімітований дизайн може мати той самий штрихкод, що й звичайна банка.</div>';
+}
+
+// Сортування й «лише дублі» — у панелі
+function _openSort() {
+  const rec = _openSheet();
+  const SORTS = [["new", "Спочатку нові"], ["brand", "За брендом"], ["rating", "За оцінкою"], ["volume", "За обʼємом"]];
+  rec.render = () => {
+    _setSheet(rec,
+      '<div class="sheet-head"><span class="sheet-title">Сортування</span>' + _closeBtn + "</div>" +
+      '<div class="sheet-body"><div class="opts">' + SORTS.map(([k, label]) =>
+        '<button type="button" class="opt' + (_f.sort === k ? " active" : "") + '" data-sort="' + k + '"><span class="opt-name">' + label + "</span>" + ICONS.check + "</button>").join("") +
+      "</div>" +
+      (_f.sub === "have"
+        ? '<label class="switch-row"><span>Лише дублі на обмін<small>Банки, яких у тебе більше однієї</small></span>' +
+          '<input type="checkbox" class="switch" id="cnTrade" role="switch"' + (_f.trade ? " checked" : "") + " /></label>"
+        : "") +
+      "</div>");
+    const sw = rec.el.querySelector("#cnTrade");
+    if (sw) sw.addEventListener("change", () => { _f.trade = sw.checked; _renderHave(); });
+  };
+  rec.onClick = (e) => {
+    const o = e.target.closest("[data-sort]");
+    if (!o) return;
+    _f.sort = o.dataset.sort;
+    localStorage.setItem("cnSort", _f.sort);
+    _renderHave();
+    _closeLayer(rec);
+  };
+  rec.render();
+  rec.mode = "static";
 }
 
 // ---------- ХОЧУ ----------
@@ -628,8 +775,9 @@ function _renderWant() {
   if (_f.wantBrand && !all.some((c) => _norm(c.brand) === _f.wantBrand)) _f.wantBrand = "";
   $("cnWantBrandChips").innerHTML = _chipsHtml(all, _f.wantBrand);
 
+  if (!_loaded) { listEl.innerHTML = '<div class="empty">Завантаження…</div>'; return; }
   if (!all.length) {
-    listEl.innerHTML = '<div class="cn-empty">Список бажаного порожній.<br>Натисни <b>＋</b> і додай банки, які хочеш знайти.</div>';
+    listEl.innerHTML = '<div class="empty">Список бажаного порожній. Додай банки, які хочеш знайти, — кнопка внизу.</div>';
     return;
   }
   const list = (_f.wantBrand ? all.filter((c) => _norm(c.brand) === _f.wantBrand) : all)
@@ -638,24 +786,21 @@ function _renderWant() {
       _norm(a.brand).localeCompare(_norm(b.brand), "uk") || _norm(a.name).localeCompare(_norm(b.name), "uk"));
 
   let html = "";
-  let lastPrio = null;
-  list.forEach((c) => {
-    const p = parseInt(c.priority) || 2;
-    if (p !== lastPrio) {
-      lastPrio = p;
-      html += '<div class="cn-want-group">' + PRIO_LABEL[p] + "</div>";
-    }
-    const sub = [_vol(c) ? _vol(c) + " мл" : "", c.series, _isSpecial(c) ? EDITION_LABEL[c.edition] : "", _flag(c.country)]
-      .filter(Boolean).join(" · ");
-    html += '<div class="cn-want-item" data-id="' + _escAttr(c.id) + '">' +
-      '<div class="cn-want-thumb">' + _imgHtml(c) + "</div>" +
-      '<div class="cn-want-main">' +
-        '<div class="cn-want-name">' + _esc(_title(c)) + "</div>" +
-        (sub ? '<div class="cn-want-sub">' + _esc(sub) + "</div>" : "") +
-        (c.whereToFind ? '<div class="cn-want-note">📍 ' + _esc(c.whereToFind) + "</div>" : "") +
-      "</div>" +
-      '<button type="button" class="cn-buy-btn" data-id="' + _escAttr(c.id) + '">✓ Купив</button>' +
-    "</div>";
+  [1, 2, 3].forEach((p) => {
+    const group = list.filter((c) => (parseInt(c.priority) || 2) === p || (p === 2 && !PRIO_LABEL[parseInt(c.priority)]));
+    if (!group.length) return;
+    html += '<section class="group"><div class="group-head"><b>' + PRIO_LABEL[p] + "</b><span>" + group.length + '</span></div><div class="list">' +
+      group.map((c) => {
+        const sub = [_vol(c) ? _vol(c) + " мл" : "", c.series, _isSpecial(c) ? EDITION_LABEL[c.edition] : "",
+          c.country ? (_flag(c.country) ? _flag(c.country) + " " : "") + c.country : ""].filter(Boolean).join(" · ");
+        return '<div class="wrow"><button type="button" class="wrow-main" data-open="' + _esc(c.id) + '">' +
+          '<span class="thumb">' + _imgHtml(c) + "</span>" +
+          '<span class="wtext"><span class="wname">' + _esc(_title(c)) + "</span>" +
+            (sub ? '<span class="wsub">' + _esc(sub) + "</span>" : "") +
+            (c.whereToFind ? '<span class="wsub">Де шукати: ' + _esc(c.whereToFind) + "</span>" : "") +
+          "</span></button>" +
+          '<button type="button" class="btn btn-secondary btn-sm" data-buy="' + _esc(c.id) + '">Купив</button></div>';
+      }).join("") + "</div></section>";
   });
   listEl.innerHTML = html;
 }
@@ -665,36 +810,75 @@ function _renderWant() {
 // ================================================================
 function _openDetail(id) {
   if (!_cans.some((c) => c.id === id)) return;
-  _detailId = id;
-  _renderDetail();
-  _openOverlay($("cnDetail"));
+  const rec = _openSheet({ tall: true });
+  rec.canId = id;
+  let delArmed = 0;
+  const disarm = () => {
+    clearTimeout(delArmed);
+    delArmed = 0;
+    const b = rec.el.querySelector('[data-act="del"]');
+    if (b) { b.textContent = "Видалити"; b.classList.remove("armed"); }
+  };
+  rec.onClose = () => clearTimeout(delArmed);
+  rec.render = () => {
+    const c = _cans.find((x) => x.id === id);
+    if (!c) { _closeLayer(rec); return; }
+    rec.mode = "view";
+    delArmed = 0;
+    _setSheet(rec, _detailHtml(c));
+    if (c.hasPhoto && !_fullCache[c.id]) _loadFullPhoto(c.id);
+  };
+  rec.onClick = async (e) => {
+    const c = _cans.find((x) => x.id === id);
+    if (!c) return;
+    if (e.target.closest(".d-photo img")) {
+      const img = rec.el.querySelector(".d-photo img");
+      if (img && img.src) {
+        $("cnLightboxImg").src = img.src;
+        _openFull($("cnLightbox"));
+      }
+      return;
+    }
+    const act = e.target.closest("[data-act]");
+    if (!act) return;
+    const a = act.dataset.act;
+    if (a === "minus") { _changeQty(c.id, -1); return; }
+    if (a === "plus") { _changeQty(c.id, 1); return; }
+    if (a === "edit") { disarm(); _openForm({ mode: "edit", id: c.id }, rec); return; }
+    if (a === "buy") { disarm(); _openForm({ mode: "buy", id: c.id }, rec); return; }
+    if (a === "promote") { disarm(); _openForm({ mode: "promote", id: c.id }, rec); return; }
+    if (a === "del") {
+      if (!delArmed) {
+        act.textContent = "Точно видалити?";
+        act.classList.add("armed");
+        delArmed = setTimeout(disarm, 3500);
+        return;
+      }
+      disarm();
+      _deleteCan(c.id, rec);
+    }
+  };
+  rec.render();
 }
 
 function _drow(label, value) {
   if (value === "" || value == null) return "";
-  return '<div class="cn-drow"><span class="cn-drow-l">' + label + '</span><span class="cn-drow-v">' + value + "</span></div>";
+  return "<div><dt>" + label + "</dt><dd>" + value + "</dd></div>";
 }
 
-function _renderDetail() {
-  const c = _cans.find((x) => x.id === _detailId);
-  if (!c) { _closeOverlay($("cnDetail")); return; }
-
-  $("cnDetailTitle").textContent = _title(c);
-
+function _detailHtml(c) {
+  const sub = [_vol(c) ? _vol(c) + " мл" : "", c.series, c.country ? (_flag(c.country) ? _flag(c.country) + " " : "") + c.country : ""]
+    .filter(Boolean).join(" · ");
   const thumb = _thumbs[c.id];
   const full = _fullCache[c.id];
   const photo = (c.hasPhoto || thumb)
-    ? '<div class="cn-detail-photo" id="cnDetailPhoto"><img id="cnDetailImg" src="' + (full || thumb || "") + '" alt="" /></div>'
-    : '<div class="cn-detail-photo" style="cursor:default">' + _placeholder(c) + "</div>";
-
-  const chips = [
-    '<span class="cn-dchip cn-dchip-status">' + STATUS_LABEL[c.status] + "</span>",
-    _vol(c) ? '<span class="cn-dchip">' + _vol(c) + " мл</span>" : "",
-    c.series ? '<span class="cn-dchip">' + _esc(c.series) + "</span>" : "",
-    _isSpecial(c) ? '<span class="cn-dchip cn-dchip-ltd">' + EDITION_LABEL[c.edition] + "</span>" : "",
-    c.country ? '<span class="cn-dchip">' + (_flag(c.country) ? _flag(c.country) + " " : "") + _esc(c.country) + "</span>" : "",
-    parseInt(c.year) ? '<span class="cn-dchip">' + parseInt(c.year) + "</span>" : "",
-    SUGAR_LABEL[c.sugar] ? '<span class="cn-dchip">' + SUGAR_LABEL[c.sugar] + "</span>" : "",
+    ? '<div class="d-photo">' + (full || thumb ? '<img src="' + (full || thumb) + '" alt="Фото банки" />' : '<span class="ph-loading"></span>') + "</div>"
+    : "";
+  const tags = [
+    '<span class="d-tag on">' + STATUS_LABEL[c.status] + "</span>",
+    _isSpecial(c) ? '<span class="d-tag">' + EDITION_LABEL[c.edition] + "</span>" : "",
+    parseInt(c.year) ? '<span class="d-tag">' + parseInt(c.year) + "</span>" : "",
+    SUGAR_LABEL[c.sugar] ? '<span class="d-tag">' + SUGAR_LABEL[c.sugar] + "</span>" : "",
   ].join("");
 
   const price = parseFloat(c.price) || 0;
@@ -702,12 +886,12 @@ function _renderDetail() {
   let rows = "";
   if (c.status === "have") {
     const q = _qty(c);
+    rows += '<div><dt>Кількість</dt><dd><span class="stepper">' +
+      '<button type="button" data-act="minus" aria-label="Мінус один"' + (q <= 1 ? " disabled" : "") + ">−</button>" +
+      "<span>" + q + (q > 1 ? "<small>" + (q - 1) + " " + _plural(q - 1, F_DUP) + "</small>" : "") + "</span>" +
+      '<button type="button" data-act="plus" aria-label="Плюс один">+</button></span></dd></div>';
     rows += _drow("Стан", CONDITION_LABEL[c.condition] || "");
-    rows += '<div class="cn-drow"><span class="cn-drow-l">Кількість</span><span class="cn-drow-v cn-qty-ctrl">' +
-      '<button type="button" id="cnQtyMinus" aria-label="Мінус один"' + (q <= 1 ? " disabled" : "") + ">−</button>" +
-      "<span>" + q + (q > 1 ? " (дублів: " + (q - 1) + ")" : "") + "</span>" +
-      '<button type="button" id="cnQtyPlus" aria-label="Плюс один">+</button></span></div>';
-    rows += _drow("Придбано", c.acquiredDate ? _fmtDate(c.acquiredDate) : "");
+    rows += _drow("Придбано", c.acquiredDate ? _dateLong(c.acquiredDate) : "");
     rows += _drow("Де", _esc(c.place || ""));
     rows += _drow("Ціна", price ? _money(price) + (q > 1 ? " × " + q : "") : "");
     rows += _drow("Подарунок від", _esc(c.giftFrom || ""));
@@ -715,73 +899,56 @@ function _renderDetail() {
     rows += _drow("Пріоритет", PRIO_LABEL[parseInt(c.priority) || 2]);
     rows += _drow("Де шукати", _esc(c.whereToFind || ""));
   } else {
-    rows += _drow("Куштував", c.acquiredDate ? _fmtDate(c.acquiredDate) : "");
+    rows += _drow("Куштував", c.acquiredDate ? _dateLong(c.acquiredDate) : "");
     rows += _drow("Де", _esc(c.place || ""));
     rows += _drow("Ціна", price ? _money(price) : "");
   }
-  if (c.status !== "want") rows += _drow("Оцінка смаку", rating ? "★ " + _num(rating) + " / 10" : "");
+  if (c.status !== "want") rows += _drow("Оцінка смаку", rating ? _num(rating) + " з 10" : "");
   rows += _drow("Кофеїн", parseFloat(c.caffeine) ? _num(parseFloat(c.caffeine)) + " мг/100 мл" : "");
-  rows += _drow("Штрихкод", _esc(c.barcode || ""));
+  rows += _drow("Штрихкод", c.barcode ? '<span class="selectable">' + _esc(c.barcode) + "</span>" : "");
   if (c.fromWish) rows += _drow("Звідки", "Закрито з «Хочу»");
 
-  let actions = "";
-  if (c.status === "want") actions += '<button type="button" class="cn-act-main" data-act="buy">✓ Купив — в колекцію</button>';
-  if (c.status === "tasted") actions += '<button type="button" class="cn-act-main" data-act="promote">🥫 Є банка — в колекцію</button>';
-  actions += '<button type="button" data-act="edit">✎ Редагувати</button>';
-  actions += '<button type="button" class="cn-act-del" data-act="del">🗑 Видалити</button>';
+  let main = "";
+  if (c.status === "want") main = '<button type="button" class="btn btn-primary btn-block" data-act="buy">Купив — у колекцію</button>';
+  if (c.status === "tasted") main = '<button type="button" class="btn btn-primary btn-block" data-act="promote">Є банка — у колекцію</button>';
 
-  $("cnDetailBody").innerHTML =
-    photo +
-    '<div class="cn-detail-chips">' + chips + "</div>" +
-    rows +
-    (c.note ? '<div class="cn-note-block">' + _esc(c.note) + "</div>" : "") +
-    '<div class="cn-detail-actions">' + actions + "</div>";
-
-  const body = $("cnDetailBody");
-  body.querySelectorAll("[data-act]").forEach((b) => {
-    b.addEventListener("click", () => {
-      const act = b.dataset.act;
-      if (act === "edit") _openForm({ mode: "edit", id: c.id });
-      else if (act === "buy") _openForm({ mode: "buy", id: c.id });
-      else if (act === "promote") _openForm({ mode: "promote", id: c.id });
-      else if (act === "del") _deleteCan(c.id);
-    });
-  });
-  const minus = $("cnQtyMinus");
-  const plus = $("cnQtyPlus");
-  if (minus) minus.addEventListener("click", () => _changeQty(c.id, -1));
-  if (plus) plus.addEventListener("click", () => _changeQty(c.id, 1));
-
-  const ph = $("cnDetailPhoto");
-  if (ph) {
-    ph.addEventListener("click", () => {
-      const img = $("cnDetailImg");
-      if (!img || !img.src) return;
-      $("cnLightboxImg").src = img.src;
-      _openOverlay($("cnLightbox"));
-    });
-  }
-  if (c.hasPhoto && !full) _loadFullPhoto(c.id);
-}
-
-function _refreshDetailThumb() {
-  const img = $("cnDetailImg");
-  if (img && !img.getAttribute("src") && _thumbs[_detailId]) img.src = _thumbs[_detailId];
+  return '<div class="sheet-head"><span class="sheet-title">' + _esc(_title(c)) + "</span>" + _closeBtn + "</div>" +
+    (sub ? '<div class="sheet-sub">' + _esc(sub) + "</div>" : "") +
+    '<div class="sheet-body">' + photo +
+      '<div class="d-tags">' + tags + "</div>" +
+      '<dl class="meta">' + rows + "</dl>" +
+      (c.note ? '<div class="note selectable">' + _esc(c.note) + "</div>" : "") +
+    "</div>" +
+    '<div class="sheet-foot">' + main +
+      '<div class="sheet-actions">' +
+        '<button type="button" class="btn btn-danger" data-act="del">Видалити</button>' +
+        '<button type="button" class="btn btn-secondary" data-act="edit">Змінити</button>' +
+      "</div>" +
+    "</div>";
 }
 
 async function _loadFullPhoto(id) {
+  if (_loadFullPhoto.busy && _loadFullPhoto.busy[id]) return;
+  _loadFullPhoto.busy = _loadFullPhoto.busy || {};
+  _loadFullPhoto.busy[id] = true;
   try {
     const snap = await getDoc(doc(db, "can_photos", id + "_f"));
     if (!snap.exists()) return;
     const data = snap.data().data;
     if (!data) return;
     _fullCache[id] = data;
-    if (_detailId === id) {
-      const img = $("cnDetailImg");
+    _layers.forEach((rec) => {
+      if (rec.canId !== id || rec.mode !== "view") return;
+      const box = rec.el.querySelector(".d-photo");
+      if (!box) return;
+      const img = box.querySelector("img");
       if (img) img.src = data;
-    }
+      else box.innerHTML = '<img src="' + data + '" alt="Фото банки" />';
+    });
   } catch (e) {
     console.warn("full photo:", e);
+  } finally {
+    delete _loadFullPhoto.busy[id];
   }
 }
 
@@ -792,131 +959,248 @@ function _changeQty(id, delta) {
   updateDoc(doc(db, "cans", id), { qty: increment(delta), updatedAt: Date.now() }).catch(_toastErr);
 }
 
-async function _deleteCan(id) {
+async function _deleteCan(id, rec) {
   const c = _cans.find((x) => x.id === id);
   if (!c) return;
-  const ch = await _choice("Видалити «" + _title(c).trim() + "»" + (_vol(c) ? " · " + _vol(c) + " мл" : "") + "?",
-    [["del", "Видалити", "danger"], ["cancel", "Скасувати"]]);
-  if (ch !== "del") return;
   try {
     const batch = writeBatch(db);
     batch.delete(doc(db, "cans", id));
     batch.delete(doc(db, "can_photos", id + "_t"));
     batch.delete(doc(db, "can_photos", id + "_f"));
     delete _fullCache[id];
-    _closeOverlay($("cnDetail"));
+    _closeLayer(rec);
     const r = await _commit(batch);
-    _toast("Видалено" + (r === "slow" ? SLOW_NOTE : ""));
+    _toast("Видалено: " + _title(c) + (r === "slow" ? SLOW_NOTE : ""));
   } catch (err) {
     _toastErr(err);
   }
 }
 
 // ================================================================
-//  ФОРМА
+//  ФОРМА: нова банка, зміна, «Купив», «Є банка»
 // ================================================================
-function _initForm() {
-  document.querySelectorAll("#cnStatusSeg .cn-seg-btn").forEach((b) => {
-    b.addEventListener("click", () => _setStatus(b.dataset.status));
-  });
+const _q = (id) => (_form ? _form.rec.el.querySelector("#" + id) : null);
 
-  document.querySelectorAll("#cnVolChips .cn-vol").forEach((b) => {
-    b.addEventListener("click", () => {
-      _setVolume(b.dataset.vol === "other" ? -1 : parseInt(b.dataset.vol));
-      if (b.dataset.vol === "other") $("cnVolOther").focus();
-    });
-  });
+function _formHtml(title, saveLabel, withNext) {
+  const vols = STD_VOLUMES.map((v) => '<button type="button" data-vol="' + v + '">' + v + "</button>").join("") +
+    '<button type="button" data-vol="other">Інший</button>';
+  const rating = Array.from({ length: 10 }, (_, i) => '<button type="button" data-r="' + (i + 1) + '">' + (i + 1) + "</button>").join("");
+  const sel = (id, map, withEmpty) => '<select id="' + id + '">' + (withEmpty ? '<option value="">—</option>' : "") +
+    Object.keys(map).map((k) => '<option value="' + k + '">' + map[k] + "</option>").join("") + "</select>";
+  return '<div class="sheet-head"><span class="sheet-title">' + _esc(title) + "</span>" + _closeBtn + "</div>" +
+    '<div class="sheet-body">' +
+      '<div class="seg" id="fStatus" role="group" aria-label="Статус">' +
+        '<button type="button" data-status="have">В колекції</button>' +
+        '<button type="button" data-status="want">Хочу</button>' +
+        '<button type="button" data-status="tasted">Куштував</button>' +
+      "</div>" +
+      '<label class="field"><span class="field-label">Бренд</span>' +
+        '<input type="text" id="fBrand" list="cnBrandList" placeholder="Напр. Monster" autocomplete="off" autocapitalize="words" enterkeyhint="next" /></label>' +
+      '<div class="quick" id="fBrandQuick"></div>' +
+      '<label class="field"><span class="field-label">Назва або смак</span>' +
+        '<input type="text" id="fName" list="cnNameList" placeholder="Напр. Ultra White" autocomplete="off" enterkeyhint="done" /></label>' +
+      '<div class="field"><span class="field-label">Обʼєм, мл</span><div class="vols" id="fVols">' + vols + "</div>" +
+        '<input type="number" id="fVolOther" class="input vol-other" placeholder="мл" min="1" max="5000" step="1" inputmode="numeric" hidden /></div>' +
+      '<div class="field"><span class="field-label">Фото</span><div class="photo-row">' +
+        '<span class="photo-prev" id="fPhoto"></span>' +
+        '<span class="photo-btns">' +
+          '<button type="button" class="btn btn-secondary" data-act="cam">Камера</button>' +
+          '<button type="button" class="btn btn-secondary" data-act="gal">Галерея</button>' +
+          '<button type="button" class="link-btn" data-act="photo-remove" id="fPhotoRemove" hidden>Прибрати фото</button>' +
+        "</span></div></div>" +
+      // «Хочу»: пріоритет і де шукати — одразу на виду
+      '<div data-for="want">' +
+        '<div class="field"><span class="field-label">Пріоритет</span><div class="seg" id="fPrio" role="group" aria-label="Пріоритет">' +
+          '<button type="button" data-prio="1">Дуже хочу</button><button type="button" data-prio="2">Хочу</button><button type="button" data-prio="3">Колись</button>' +
+        "</div></div>" +
+        '<label class="field"><span class="field-label">Де шукати</span><input type="text" id="fWhere" placeholder="Імпорт, OLX, поїздка до Польщі…" autocomplete="off" /></label>' +
+      "</div>" +
+      // «Куштував»: оцінка — одразу на виду (для колекції вона в «Додатково»)
+      '<div id="fRatingMain"></div>' +
+      '<details class="more" id="fExtra"><summary>Додатково</summary><div class="more-body">' +
+        '<div class="field-row">' +
+          '<label class="field"><span class="field-label">Серія / лінійка</span><input type="text" id="fSeries" list="cnSeriesList" placeholder="Ultra, Juiced…" autocomplete="off" /></label>' +
+          '<label class="field"><span class="field-label">Тип випуску</span>' + sel("fEdition", EDITION_LABEL) + "</label>" +
+        "</div>" +
+        '<div class="field-row">' +
+          '<label class="field"><span class="field-label">Країна маркування</span><input type="text" id="fCountry" list="cnCountryList" placeholder="Україна" autocomplete="off" /></label>' +
+          '<label class="field"><span class="field-label">Рік випуску</span><input type="number" id="fYear" placeholder="2026" min="1980" max="2100" step="1" inputmode="numeric" /></label>' +
+        "</div>" +
+        '<div class="field"><span class="field-label">Штрихкод</span><div class="inline-scan">' +
+          '<input type="text" id="fBarcode" class="input" placeholder="4820…" inputmode="numeric" autocomplete="off" maxlength="14" />' +
+          '<button type="button" class="icon-btn" data-act="scan" aria-label="Сканувати штрихкод">' + ICONS.scan + "</button>" +
+        '</div><div class="hint hint-warn" id="fBarcodeHint"></div></div>' +
+        '<div class="field-row" data-for="have">' +
+          '<label class="field"><span class="field-label">Стан</span>' + sel("fCondition", CONDITION_LABEL) + "</label>" +
+          '<label class="field"><span class="field-label">Кількість</span><input type="number" id="fQty" value="1" min="1" max="999" step="1" inputmode="numeric" /></label>' +
+        "</div>" +
+        '<div class="field-row" data-for="have tasted">' +
+          '<label class="field"><span class="field-label" id="fDateLabel">Дата придбання</span><input type="date" id="fDate" /></label>' +
+          '<label class="field"><span class="field-label">Ціна, ₴</span><input type="text" id="fPrice" placeholder="0" inputmode="decimal" autocomplete="off" /></label>' +
+        "</div>" +
+        '<label class="field" data-for="have tasted"><span class="field-label">Де</span><input type="text" id="fPlace" list="cnPlaceList" placeholder="Магазин, місто" autocomplete="off" /></label>' +
+        '<label class="field" data-for="have"><span class="field-label">Подарунок від</span><input type="text" id="fGift" list="cnGiftList" placeholder="Імʼя" autocomplete="off" /></label>' +
+        '<div id="fRatingExtra"></div>' +
+        '<div class="field-row">' +
+          '<label class="field"><span class="field-label">Кофеїн, мг/100 мл</span><input type="text" id="fCaffeine" placeholder="32" inputmode="decimal" autocomplete="off" /></label>' +
+          '<label class="field"><span class="field-label">Цукор</span>' + sel("fSugar", SUGAR_LABEL, true) + "</label>" +
+        "</div>" +
+        '<label class="field"><span class="field-label">Нотатка</span><textarea id="fNote" rows="2" placeholder="Дизайн, особливості, історія банки…"></textarea></label>' +
+      "</div></details>" +
+      // Оцінка — один блок, переїжджає між «Куштував» і «Додатково»
+      '<div class="field" id="fRatingWrap"><span class="field-label">Оцінка смаку<b id="fRatingVal"></b></span><div class="rating" id="fRating">' + rating + "</div></div>" +
+    "</div>" +
+    '<div class="sheet-foot">' +
+      '<button type="button" class="btn btn-primary btn-block" id="fSave">' + _esc(saveLabel) + "</button>" +
+      (withNext ? '<button type="button" class="link-btn" id="fSaveNext">Зберегти й додати ще одну</button>' : "") +
+    "</div>";
+}
 
-  document.querySelectorAll("#cnPrioSeg .cn-seg-btn").forEach((b) => {
-    b.addEventListener("click", () => _setPrio(parseInt(b.dataset.prio)));
-  });
+// opts: { mode: new|edit|buy|promote, id, status, barcode }; rec — замінити вміст цієї панелі
+function _openForm(opts, rec) {
+  const mode = opts.mode || "new";
+  const c = opts.id ? _cans.find((x) => x.id === opts.id) : null;
+  if (mode !== "new" && !c) return;
+  if (!rec) rec = _openSheet({ tall: true });
+  rec.el.classList.add("tall");
+  rec.mode = "form";
+  rec.render = null;
+  _form = { rec, mode, id: c ? c.id : null, status: "have", volume: 0, rating: 0, prio: 2, photo: null, photoRemoved: false, hasPhoto: false, photoBusy: false, saving: false };
+  rec.onClose = () => { if (_form && _form.rec === rec) _form = null; };
 
-  // Оцінка 1–10 (повторне натискання — скинути)
-  const rating = $("cnRating");
-  rating.innerHTML = Array.from({ length: 10 }, (_, i) =>
-    '<button type="button" data-r="' + (i + 1) + '">' + (i + 1) + "</button>").join("");
-  rating.addEventListener("click", (e) => {
-    const b = e.target.closest("button");
-    if (!b) return;
-    const r = parseInt(b.dataset.r);
-    _setRating(_formRating === r ? 0 : r);
-  });
+  let title = "Нова банка";
+  let saveLabel = "Зберегти";
+  if (mode === "edit") title = "Змінити банку";
+  if (mode === "buy") { title = "Купив: " + _title(c); saveLabel = "У колекцію"; }
+  if (mode === "promote") { title = "У колекцію: " + _title(c); saveLabel = "У колекцію"; }
+  _setSheet(rec, _formHtml(title, saveLabel, mode === "new"));
 
-  // Бренд -> підказки назв і серій саме цього бренду
-  $("cnBrand").addEventListener("input", _refreshBrandLists);
-  $("cnBrandQuick").addEventListener("click", (e) => {
-    const b = e.target.closest("button");
-    if (!b) return;
-    $("cnBrand").value = b.dataset.brand;
-    _refreshBrandLists();
-    $("cnName").focus();
-  });
-
-  $("cnBarcode").addEventListener("input", _checkBarcodeHint);
-
-  // Фото
-  $("cnCamBtn").addEventListener("click", () => $("cnFileCam").click());
-  $("cnGalBtn").addEventListener("click", () => $("cnFileGal").click());
-  $("cnFileCam").addEventListener("change", (e) => _onPhotoPicked(e.target));
-  $("cnFileGal").addEventListener("change", (e) => _onPhotoPicked(e.target));
-  $("cnPhotoRemove").addEventListener("click", () => {
-    _formPhoto = null;
-    _formPhotoRemoved = true;
-    _renderPhotoPreview(null);
-  });
-
-  // «Додатково» пам'ятає, чи відкрито
-  const extra = $("cnExtra");
+  const extra = _q("fExtra");
   try { if (localStorage.getItem("cnExtraOpen") === "1") extra.open = true; } catch (e) { /* noop */ }
   extra.addEventListener("toggle", () => {
     try { localStorage.setItem("cnExtraOpen", extra.open ? "1" : "0"); } catch (e) { /* noop */ }
   });
 
-  $("cnSaveBtn").addEventListener("click", () => _saveForm(false));
-  $("cnSaveNextBtn").addEventListener("click", () => _saveForm(true));
+  if (mode === "new") {
+    _resetFields(false);
+    _setFormStatus(opts.status || "have");
+    if (opts.barcode) {
+      _q("fBarcode").value = opts.barcode;
+      extra.open = true;
+    }
+  } else {
+    _fillFields(c);
+    if (mode === "buy" || mode === "promote") {
+      _setFormStatus("have");
+      _q("fDate").value = _todayLocal();
+      _q("fQty").value = 1;
+      if (mode === "buy") _q("fPrice").value = "";
+    } else {
+      _setFormStatus(c.status || "have");
+    }
+    _form.hasPhoto = !!c.hasPhoto;
+    _renderPhotoPreview(_fullCache[c.id] || _thumbs[c.id] || null);
+  }
+  _renderBrandQuick();
+  _checkBarcodeHint();
 
-  // Enter у полях: бренд -> назва -> зберегти
-  $("cnBrand").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("cnName").focus(); } });
-  $("cnName").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } });
+  _q("fBrand").addEventListener("input", () => { _refreshBrandLists(); _renderBrandQuick(); });
+  _q("fBrand").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); _q("fName").focus(); } });
+  _q("fName").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } });
+  _q("fBarcode").addEventListener("input", _checkBarcodeHint);
+
+  rec.onClick = (e) => {
+    if (!_form || _form.rec !== rec) return;
+    const st = e.target.closest("#fStatus [data-status]");
+    if (st) { _setFormStatus(st.dataset.status); return; }
+    const chip = e.target.closest("#fBrandQuick [data-brand]");
+    if (chip) {
+      _q("fBrand").value = chip.dataset.brand;
+      _refreshBrandLists();
+      _renderBrandQuick();
+      _q("fName").focus();
+      return;
+    }
+    const vol = e.target.closest("#fVols [data-vol]");
+    if (vol) {
+      _setVolume(vol.dataset.vol === "other" ? -1 : parseInt(vol.dataset.vol, 10));
+      if (vol.dataset.vol === "other") _q("fVolOther").focus();
+      return;
+    }
+    const prio = e.target.closest("#fPrio [data-prio]");
+    if (prio) { _setPrio(parseInt(prio.dataset.prio, 10)); return; }
+    const r = e.target.closest("#fRating [data-r]");
+    if (r) {
+      const v = parseInt(r.dataset.r, 10);
+      _setRating(_form.rating === v ? 0 : v);   // повторне натискання — скинути
+      return;
+    }
+    const act = e.target.closest("[data-act]");
+    if (act) {
+      const a = act.dataset.act;
+      if (a === "cam") $("cnFileCam").click();
+      else if (a === "gal") $("cnFileGal").click();
+      else if (a === "photo-remove") {
+        _form.photo = null;
+        _form.photoRemoved = true;
+        _renderPhotoPreview(null);
+      } else if (a === "scan") _scanOpen("form");
+      return;
+    }
+    if (e.target.closest("#fSave")) { _saveForm(false); return; }
+    if (e.target.closest("#fSaveNext")) _saveForm(true);
+  };
+
+  if (mode === "new" && !opts.barcode) {
+    setTimeout(() => { if (_form && _form.rec === rec) (_q("fBrand").value ? _q("fName") : _q("fBrand")).focus({ preventScroll: true }); }, 320);
+  }
 }
 
-function _setStatus(st) {
-  _formStatus = st;
-  document.querySelectorAll("#cnStatusSeg .cn-seg-btn").forEach((b) => b.classList.toggle("active", b.dataset.status === st));
-  document.querySelectorAll("#cnForm [data-for]").forEach((el) => {
-    el.hidden = !el.dataset.for.split(" ").includes(st);
+function _setFormStatus(st) {
+  if (!_form) return;
+  _form.status = st;
+  const el = _form.rec.el;
+  el.querySelectorAll("#fStatus [data-status]").forEach((b) => {
+    const on = b.dataset.status === st;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-pressed", on ? "true" : "false");
   });
-  $("cnDateLabel").textContent = st === "tasted" ? "Коли куштував" : "Дата придбання";
+  el.querySelectorAll("[data-for]").forEach((x) => { x.hidden = !x.dataset.for.split(" ").includes(st); });
+  _q("fDateLabel").textContent = st === "tasted" ? "Коли куштував" : "Дата придбання";
+  // Оцінка: для «Куштував» — головне поле, для колекції — у «Додатково», для «Хочу» — немає
+  const wrap = _q("fRatingWrap");
+  wrap.hidden = st === "want";
+  (st === "tasted" ? _q("fRatingMain") : _q("fRatingExtra")).appendChild(wrap);
   _checkBarcodeHint();
 }
 
 function _setVolume(v) {
-  _formVolume = v;
-  document.querySelectorAll("#cnVolChips .cn-vol").forEach((b) => {
-    const bv = b.dataset.vol === "other" ? -1 : parseInt(b.dataset.vol);
+  _form.volume = v;
+  _form.rec.el.querySelectorAll("#fVols [data-vol]").forEach((b) => {
+    const bv = b.dataset.vol === "other" ? -1 : parseInt(b.dataset.vol, 10);
     b.classList.toggle("active", bv === v);
   });
-  $("cnVolOther").hidden = v !== -1;
+  _q("fVolOther").hidden = v !== -1;
 }
 
 function _setPrio(p) {
-  _formPrio = p;
-  document.querySelectorAll("#cnPrioSeg .cn-seg-btn").forEach((b) => b.classList.toggle("active", parseInt(b.dataset.prio) === p));
+  _form.prio = p;
+  _form.rec.el.querySelectorAll("#fPrio [data-prio]").forEach((b) => b.classList.toggle("active", parseInt(b.dataset.prio, 10) === p));
 }
 
 function _setRating(r) {
-  _formRating = r;
-  document.querySelectorAll("#cnRating button").forEach((b) => {
-    const v = parseInt(b.dataset.r);
+  _form.rating = r;
+  _form.rec.el.querySelectorAll("#fRating [data-r]").forEach((b) => {
+    const v = parseInt(b.dataset.r, 10);
     b.classList.toggle("sel", v === r);
     b.classList.toggle("on", r > 0 && v < r);
   });
-  $("cnRatingVal").textContent = r ? r + "/10" : "";
+  _q("fRatingVal").textContent = r ? r + " з 10" : "";
 }
 
 function _fillDatalist(id, values) {
   const dl = $(id);
-  if (dl) dl.innerHTML = values.map((v) => '<option value="' + _escAttr(v) + '"></option>').join("");
+  if (dl) dl.innerHTML = values.map((v) => '<option value="' + _esc(v) + '"></option>').join("");
 }
 
 function _uniqueByFreq(values) {
@@ -932,159 +1216,129 @@ function _uniqueByFreq(values) {
 }
 
 function _rebuildDatalists() {
-  const brands = _uniqueByFreq(_cans.map((c) => c.brand));
-  _fillDatalist("cnBrandList", brands);
+  _fillDatalist("cnBrandList", _uniqueByFreq(_cans.map((c) => c.brand)));
   _fillDatalist("cnPlaceList", _uniqueByFreq(_cans.map((c) => c.place)));
   _fillDatalist("cnGiftList", _uniqueByFreq(_cans.map((c) => c.giftFrom)));
   const countries = _uniqueByFreq(_cans.map((c) => c.country));
   Object.keys(COUNTRIES).forEach((k) => { if (!countries.some((x) => _norm(x) === _norm(k))) countries.push(k); });
   _fillDatalist("cnCountryList", countries);
-  $("cnBrandQuick").innerHTML = brands.slice(0, 6).map((b) =>
-    '<button type="button" data-brand="' + _escAttr(b) + '">' + _esc(b) + "</button>").join("");
-  _refreshBrandLists();
+  if (_form) { _refreshBrandLists(); _renderBrandQuick(); }
 }
 
+// Швидкий вибір бренду: шість найчастіших у твоїй колекції
+function _renderBrandQuick() {
+  const box = _q("fBrandQuick");
+  if (!box) return;
+  const cur = _norm(_q("fBrand").value);
+  box.innerHTML = _uniqueByFreq(_cans.map((c) => c.brand)).slice(0, 6).map((b) =>
+    '<button type="button" class="chip' + (_norm(b) === cur ? " active" : "") + '" data-brand="' + _esc(b) + '">' + _esc(b) + "</button>").join("");
+}
+
+// Бренд → підказки назв і серій саме цього бренду
 function _refreshBrandLists() {
-  const b = _norm($("cnBrand").value);
+  const b = _form ? _norm(_q("fBrand").value) : "";
   const same = b ? _cans.filter((c) => _norm(c.brand) === b) : _cans;
   _fillDatalist("cnNameList", _uniqueByFreq(same.map((c) => c.name)));
   _fillDatalist("cnSeriesList", _uniqueByFreq(same.map((c) => c.series)));
 }
 
 function _checkBarcodeHint() {
-  const hint = $("cnBarcodeHint");
-  const code = $("cnBarcode").value.replace(/\s+/g, "");
-  if (code.length < 8) { hint.hidden = true; return; }
+  const hint = _q("fBarcodeHint");
+  if (!hint) return;
+  const code = _q("fBarcode").value.replace(/\s+/g, "");
+  if (code.length < 8) { hint.textContent = ""; return; }
   const key = _bcKey(code);
   const hits = _cans.filter((c) => c.id !== _form.id && c.barcode && _bcKey(c.barcode) === key);
-  if (!hits.length) { hint.hidden = true; return; }
-  hint.hidden = false;
-  hint.textContent = "Такий штрихкод уже є: " + hits.map((c) =>
-    _title(c).trim() + " (" + STATUS_LABEL[c.status] + (c.status === "have" ? " ×" + _qty(c) : "") + ")").join(", ");
-}
-
-// ---------- Відкрити форму ----------
-// opts: { mode: new|edit|buy|promote, id, status, barcode }
-function _openForm(opts) {
-  const mode = opts.mode || "new";
-  const c = opts.id ? _cans.find((x) => x.id === opts.id) : null;
-  if (mode !== "new" && !c) return;
-  _form = { mode, id: c ? c.id : null };
-  _formPhoto = null;
-  _formPhotoRemoved = false;
-
-  if (mode === "new") {
-    _resetFields(false);
-    _setStatus(opts.status || "have");
-    if (opts.barcode) {
-      $("cnBarcode").value = opts.barcode;
-      $("cnExtra").open = true;
-    }
-    $("cnFormTitle").textContent = "Нова банка";
-  } else {
-    _fillFields(c);
-    if (mode === "buy" || mode === "promote") {
-      _setStatus("have");
-      $("cnDate").value = _todayLocal();
-      $("cnQty").value = 1;
-      if (mode === "buy") $("cnPrice").value = "";
-      $("cnFormTitle").textContent = (mode === "buy" ? "Купив: " : "В колекцію: ") + _title(c).trim();
-    } else {
-      _setStatus(c.status || "have");
-      $("cnFormTitle").textContent = "Редагувати";
-    }
-    _renderPhotoPreview(_fullCache[c.id] || _thumbs[c.id] || null, !!c.hasPhoto);
-  }
-
-  $("cnSaveNextBtn").hidden = mode !== "new";
-  $("cnSaveBtn").textContent = mode === "buy" || mode === "promote" ? "✓ В колекцію" : "Зберегти";
-  _checkBarcodeHint();
-  _openOverlay($("cnForm"));
-  if (mode === "new" && !opts.barcode) setTimeout(() => ($("cnBrand").value ? $("cnName") : $("cnBrand")).focus(), 320);
+  hint.textContent = hits.length
+    ? "Такий штрихкод уже є: " + hits.map((c) => _title(c) + " (" + STATUS_LABEL[c.status] + (c.status === "have" ? " ×" + _qty(c) : "") + ")").join(", ")
+    : "";
 }
 
 function _resetFields(keepBatch) {
-  // keepBatch = серійне внесення: лишаємо бренд, серію, об'єм, країну, дату, місце, стан
+  // keepBatch = серійне внесення: лишаємо бренд, серію, обʼєм, країну, дату, місце, стан
   if (!keepBatch) {
-    $("cnBrand").value = "";
-    $("cnSeries").value = "";
-    $("cnEdition").value = "regular";
-    $("cnCountry").value = "";
-    $("cnDate").value = _todayLocal();
-    $("cnPlace").value = "";
-    $("cnCondition").value = "full";
-    $("cnSugar").value = "";
+    _q("fBrand").value = "";
+    _q("fSeries").value = "";
+    _q("fEdition").value = "regular";
+    _q("fCountry").value = "";
+    _q("fDate").value = _todayLocal();
+    _q("fPlace").value = "";
+    _q("fCondition").value = "full";
+    _q("fSugar").value = "";
     _setVolume(0);
-    $("cnVolOther").value = "";
+    _q("fVolOther").value = "";
     _setPrio(2);
-    $("cnWhere").value = "";
+    _q("fWhere").value = "";
   }
-  $("cnName").value = "";
-  $("cnYear").value = "";
-  $("cnBarcode").value = "";
-  $("cnQty").value = 1;
-  $("cnPrice").value = "";
-  $("cnGift").value = "";
-  $("cnCaffeine").value = "";
-  $("cnNote").value = "";
+  _q("fName").value = "";
+  _q("fYear").value = "";
+  _q("fBarcode").value = "";
+  _q("fQty").value = 1;
+  _q("fPrice").value = "";
+  _q("fGift").value = "";
+  _q("fCaffeine").value = "";
+  _q("fNote").value = "";
   _setRating(0);
-  _formPhoto = null;
-  _formPhotoRemoved = false;
+  _form.photo = null;
+  _form.photoRemoved = false;
+  _form.hasPhoto = false;
   _renderPhotoPreview(null);
   _refreshBrandLists();
+  _checkBarcodeHint();
 }
 
 function _fillFields(c) {
-  $("cnBrand").value = c.brand || "";
-  $("cnName").value = c.name || "";
+  _q("fBrand").value = c.brand || "";
+  _q("fName").value = c.name || "";
   const v = _vol(c);
-  if (!v) { _setVolume(0); $("cnVolOther").value = ""; }
-  else if (STD_VOLUMES.includes(v)) { _setVolume(v); $("cnVolOther").value = ""; }
-  else { _setVolume(-1); $("cnVolOther").value = v; }
-  $("cnSeries").value = c.series || "";
-  $("cnEdition").value = EDITION_LABEL[c.edition] ? c.edition : "regular";
-  $("cnCountry").value = c.country || "";
-  $("cnYear").value = parseInt(c.year) || "";
-  $("cnBarcode").value = c.barcode || "";
-  $("cnCondition").value = CONDITION_LABEL[c.condition] ? c.condition : "full";
-  $("cnQty").value = _qty(c);
-  $("cnDate").value = c.acquiredDate || "";
-  $("cnPlace").value = c.place || "";
-  $("cnPrice").value = parseFloat(c.price) || "";
-  $("cnGift").value = c.giftFrom || "";
+  if (!v) { _setVolume(0); _q("fVolOther").value = ""; }
+  else if (STD_VOLUMES.includes(v)) { _setVolume(v); _q("fVolOther").value = ""; }
+  else { _setVolume(-1); _q("fVolOther").value = v; }
+  _q("fSeries").value = c.series || "";
+  _q("fEdition").value = EDITION_LABEL[c.edition] ? c.edition : "regular";
+  _q("fCountry").value = c.country || "";
+  _q("fYear").value = parseInt(c.year) || "";
+  _q("fBarcode").value = c.barcode || "";
+  _q("fCondition").value = CONDITION_LABEL[c.condition] ? c.condition : "full";
+  _q("fQty").value = _qty(c);
+  _q("fDate").value = c.acquiredDate || "";
+  _q("fPlace").value = c.place || "";
+  _q("fPrice").value = parseFloat(c.price) ? String(parseFloat(c.price)).replace(".", ",") : "";
+  _q("fGift").value = c.giftFrom || "";
   _setRating(Math.round(parseFloat(c.rating) || 0));
-  $("cnCaffeine").value = parseFloat(c.caffeine) || "";
-  $("cnSugar").value = SUGAR_LABEL[c.sugar] ? c.sugar : "";
+  _q("fCaffeine").value = parseFloat(c.caffeine) ? String(parseFloat(c.caffeine)).replace(".", ",") : "";
+  _q("fSugar").value = SUGAR_LABEL[c.sugar] ? c.sugar : "";
   _setPrio(parseInt(c.priority) || 2);
-  $("cnWhere").value = c.whereToFind || "";
-  $("cnNote").value = c.note || "";
+  _q("fWhere").value = c.whereToFind || "";
+  _q("fNote").value = c.note || "";
   _refreshBrandLists();
 }
 
 function _readForm() {
-  const vol = _formVolume === -1 ? (parseInt($("cnVolOther").value) || 0) : _formVolume;
+  const vol = _form.volume === -1 ? (parseInt(_q("fVolOther").value) || 0) : _form.volume;
+  const dec = (id) => Math.max(0, parseFloat(String(_q(id).value).replace(/\s/g, "").replace(",", ".")) || 0);
   return {
-    status: _formStatus,
-    brand: $("cnBrand").value.trim(),
-    name: $("cnName").value.trim(),
+    status: _form.status,
+    brand: _q("fBrand").value.trim(),
+    name: _q("fName").value.trim(),
     volume: vol,
-    series: $("cnSeries").value.trim(),
-    edition: $("cnEdition").value || "regular",
-    country: $("cnCountry").value.trim(),
-    year: parseInt($("cnYear").value) || 0,
-    barcode: $("cnBarcode").value.replace(/\s+/g, ""),
-    condition: $("cnCondition").value || "full",
-    qty: Math.min(999, Math.max(1, parseInt($("cnQty").value) || 1)),
-    acquiredDate: $("cnDate").value || "",
-    place: $("cnPlace").value.trim(),
-    price: Math.max(0, parseFloat(String($("cnPrice").value).replace(",", ".")) || 0),
-    giftFrom: $("cnGift").value.trim(),
-    rating: _formRating,
-    caffeine: Math.max(0, parseFloat(String($("cnCaffeine").value).replace(",", ".")) || 0),
-    sugar: $("cnSugar").value || "",
-    priority: _formPrio,
-    whereToFind: $("cnWhere").value.trim(),
-    note: $("cnNote").value.trim(),
+    series: _q("fSeries").value.trim(),
+    edition: _q("fEdition").value || "regular",
+    country: _q("fCountry").value.trim(),
+    year: parseInt(_q("fYear").value) || 0,
+    barcode: _q("fBarcode").value.replace(/\s+/g, ""),
+    condition: _q("fCondition").value || "full",
+    qty: Math.min(999, Math.max(1, parseInt(_q("fQty").value) || 1)),
+    acquiredDate: _q("fDate").value || "",
+    place: _q("fPlace").value.trim(),
+    price: dec("fPrice"),
+    giftFrom: _q("fGift").value.trim(),
+    rating: _form.rating,
+    caffeine: dec("fCaffeine"),
+    sugar: _q("fSugar").value || "",
+    priority: _form.prio,
+    whereToFind: _q("fWhere").value.trim(),
+    note: _q("fNote").value.trim(),
   };
 }
 
@@ -1092,26 +1346,27 @@ function _readForm() {
 async function _onPhotoPicked(input) {
   const file = input.files && input.files[0];
   input.value = "";
-  if (!file) return;
+  if (!file || !_form) return;
   if (!/^image\//.test(file.type || "image/")) { _toast("Це не фото", "err"); return; }
-  _photoBusy = true;
-  const prev = $("cnPhotoPreview");
-  prev.className = "cn-photo-preview cn-photo-busy";
-  prev.textContent = "Стискаю…";
+  const f = _form;
+  f.photoBusy = true;
+  const prev = _q("fPhoto");
+  prev.innerHTML = "Стискаю…";
   try {
     const img = await _decodeImage(file);
     const full = _encode(img, 900, 0.72);
     const thumb = _encode(img, 240, 0.7);
     if (img.close) img.close();
-    _formPhoto = { full, thumb };
-    _formPhotoRemoved = false;
-    _renderPhotoPreview(thumb, true);
+    if (_form !== f) return;
+    f.photo = { full, thumb };
+    f.photoRemoved = false;
+    _renderPhotoPreview(thumb);
   } catch (e) {
     console.error(e);
     _toast("Не вдалося обробити фото", "err");
-    _renderPhotoPreview(null);
+    if (_form === f) _renderPhotoPreview(null);
   } finally {
-    _photoBusy = false;
+    f.photoBusy = false;
   }
 }
 
@@ -1179,19 +1434,14 @@ function _encode(src, maxSide, quality) {
   return url;
 }
 
-function _renderPhotoPreview(src, hasPhoto) {
-  const prev = $("cnPhotoPreview");
-  if (src) {
-    prev.className = "cn-photo-preview";
-    prev.innerHTML = '<img src="' + src + '" alt="" />';
-  } else if (hasPhoto && !_formPhotoRemoved) {
-    prev.className = "cn-photo-preview cn-ph-loading";
-    prev.innerHTML = "";
-  } else {
-    prev.className = "cn-photo-preview cn-photo-empty";
-    prev.textContent = "🥫";
-  }
-  $("cnPhotoRemove").hidden = !(src || (hasPhoto && !_formPhotoRemoved));
+function _renderPhotoPreview(src) {
+  const prev = _q("fPhoto");
+  if (!prev) return;
+  const has = !!src || (_form.hasPhoto && !_form.photoRemoved);
+  if (src) prev.innerHTML = '<img src="' + src + '" alt="" />';
+  else if (has) prev.innerHTML = '<span class="ph-loading"></span>';
+  else prev.innerHTML = '<span class="ph">' + ICONS.can + "</span>";
+  _q("fPhotoRemove").hidden = !has;
 }
 
 // ---------- Дублі / перенос з «Хочу» ----------
@@ -1213,27 +1463,27 @@ async function _dupCheck(d) {
 
   if (d.status === "have") {
     if (have) {
-      const ch = await _choice("Вже є в колекції: " + label + " (×" + _qty(have) + ").", [
+      const ch = await _choice("Уже є в колекції", label + " — у тебе ×" + _qty(have) + ".", [
         ["inc", "+" + d.qty + " до наявної"],
-        ["new", "Окремий запис (інший дизайн)", ""],
+        ["new", "Окремий запис (інший дизайн)"],
         ["cancel", "Скасувати"],
       ]);
       if (ch === "inc") return { action: "inc", id: have.id };
       return ch === "new" ? null : "cancel";
     }
     if (want) {
-      const ch = await _choice(label + " є у «Хочу». Перенести в колекцію?", [
+      const ch = await _choice("Є у «Хочу»", label + " є у списку бажаного. Перенести в колекцію?", [
         ["transfer", "Перенести з «Хочу»"],
-        ["new", "Окремий запис", ""],
+        ["new", "Окремий запис"],
         ["cancel", "Скасувати"],
       ]);
       if (ch === "transfer") return { action: "transfer", id: want.id, fromWish: true };
       return ch === "new" ? null : "cancel";
     }
     if (tasted) {
-      const ch = await _choice("Ти вже куштував " + label + ". Перетворити той запис на банку в колекції?", [
-        ["transfer", "Так, в колекцію"],
-        ["new", "Окремий запис", ""],
+      const ch = await _choice("Уже куштував", "Ти вже куштував " + label + ". Перетворити той запис на банку в колекції?", [
+        ["transfer", "Так, у колекцію"],
+        ["new", "Окремий запис"],
         ["cancel", "Скасувати"],
       ]);
       if (ch === "transfer") return { action: "transfer", id: tasted.id };
@@ -1243,7 +1493,7 @@ async function _dupCheck(d) {
   if (d.status === "want") {
     const other = want || have;
     if (other) {
-      const ch = await _choice((want ? "Вже є у «Хочу»: " : "Вже є в колекції: ") + label + ". Все одно додати в «Хочу»?", [
+      const ch = await _choice(want ? "Уже є у «Хочу»" : "Уже є в колекції", label + ". Все одно додати в «Хочу»?", [
         ["new", "Додати"],
         ["cancel", "Скасувати"],
       ]);
@@ -1253,7 +1503,7 @@ async function _dupCheck(d) {
   if (d.status === "tasted") {
     const other = tasted || have;
     if (other) {
-      const ch = await _choice("Вже є запис: " + label + " (" + STATUS_LABEL[other.status] + "). Додати ще один?", [
+      const ch = await _choice("Такий запис уже є", label + " (" + STATUS_LABEL[other.status] + "). Додати ще один?", [
         ["new", "Додати"],
         ["cancel", "Скасувати"],
       ]);
@@ -1265,47 +1515,51 @@ async function _dupCheck(d) {
 
 // ---------- Збереження ----------
 async function _saveForm(next) {
-  if (_saving) return;
-  if (_photoBusy) { _toast("Зачекай — фото ще стискається"); return; }
+  const f = _form;
+  if (!f || f.saving) return;
+  if (f.photoBusy) { _toast("Зачекай — фото ще стискається"); return; }
 
   const d = _readForm();
-  if (!d.brand) { _toast("Вкажи бренд", "err"); $("cnBrand").focus(); return; }
-  if (!d.name) { _toast("Вкажи назву / смак", "err"); $("cnName").focus(); return; }
-  if (!d.volume) { _toast("Вкажи об'єм", "err"); return; }
-  if (d.volume > 5000) { _toast("Перевір об'єм", "err"); return; }
+  if (!d.brand) { _toast("Вкажи бренд", "err"); _q("fBrand").focus(); return; }
+  if (!d.name) { _toast("Вкажи назву або смак", "err"); _q("fName").focus(); return; }
+  if (!d.volume) { _toast("Вкажи обʼєм", "err"); return; }
+  if (d.volume > 5000) { _toast("Перевір обʼєм", "err"); return; }
   if (d.barcode && !/^\d{6,14}$/.test(d.barcode)) {
     _toast("Штрихкод — лише цифри", "err");
-    $("cnExtra").open = true;
-    $("cnBarcode").focus();
+    _q("fExtra").open = true;
+    _q("fBarcode").focus();
     return;
   }
-  if (d.year && (d.year < 1980 || d.year > 2100)) { _toast("Перевір рік випуску", "err"); return; }
+  if (d.year && (d.year < 1980 || d.year > 2100)) { _toast("Перевір рік випуску", "err"); _q("fExtra").open = true; return; }
   if (d.status !== "want" && d.acquiredDate && d.acquiredDate > _todayLocal()) {
-    const ch = await _choice("Дата у майбутньому (" + _fmtDate(d.acquiredDate) + "). Все одно зберегти?", [["ok", "Зберегти"], ["cancel", "Скасувати"]]);
-    if (ch !== "ok") return;
+    _toast("Дата не може бути в майбутньому", "err");
+    _q("fExtra").open = true;
+    _q("fDate").focus();
+    return;
   }
 
-  _saving = true;
-  const saveBtn = $("cnSaveBtn");
-  const nextBtn = $("cnSaveNextBtn");
+  f.saving = true;
+  const saveBtn = _q("fSave");
+  const nextBtn = _q("fSaveNext");
   saveBtn.disabled = true;
-  nextBtn.disabled = true;
+  if (nextBtn) nextBtn.disabled = true;
 
   try {
-    let targetId = _form.id;
-    let fromWish = _form.mode === "buy";
+    let targetId = f.id;
+    let fromWish = f.mode === "buy";
     let transferring = false;
     const now = Date.now();
 
-    if (_form.mode === "new") {
+    if (f.mode === "new") {
       const res = await _dupCheck(d);
+      if (_form !== f) return;            // форму закрили, поки питали
       if (res === "cancel") return;
       if (res && res.action === "inc") {
         const batch = writeBatch(db);
         batch.update(doc(db, "cans", res.id), { qty: increment(d.qty), updatedAt: now });
         const r = await _commit(batch);
         _toast("+" + d.qty + " до наявної: " + (d.brand + " " + d.name).trim() + (r === "slow" ? SLOW_NOTE : ""));
-        _afterSave(next);
+        _afterSave(f, next);
         return;
       }
       if (res && res.action === "transfer") {
@@ -1328,13 +1582,13 @@ async function _saveForm(next) {
     }
 
     const batch = writeBatch(db);
-    if (_formPhoto) {
+    if (f.photo) {
       payload.hasPhoto = true;
-      batch.set(doc(db, "can_photos", ref.id + "_t"), { kind: "t", canId: ref.id, data: _formPhoto.thumb, userId: _uid, updatedAt: now });
-      batch.set(doc(db, "can_photos", ref.id + "_f"), { kind: "f", canId: ref.id, data: _formPhoto.full, userId: _uid, updatedAt: now });
-      _fullCache[ref.id] = _formPhoto.full;
-      _thumbs[ref.id] = _formPhoto.thumb;
-    } else if (_formPhotoRemoved && targetId && _form.mode !== "new") {
+      batch.set(doc(db, "can_photos", ref.id + "_t"), { kind: "t", canId: ref.id, data: f.photo.thumb, userId: _uid, updatedAt: now });
+      batch.set(doc(db, "can_photos", ref.id + "_f"), { kind: "f", canId: ref.id, data: f.photo.full, userId: _uid, updatedAt: now });
+      _fullCache[ref.id] = f.photo.full;
+      _thumbs[ref.id] = f.photo.thumb;
+    } else if (f.photoRemoved && targetId && f.mode !== "new") {
       payload.hasPhoto = false;
       batch.delete(doc(db, "can_photos", ref.id + "_t"));
       batch.delete(doc(db, "can_photos", ref.id + "_f"));
@@ -1345,7 +1599,7 @@ async function _saveForm(next) {
     if (targetId) {
       batch.set(ref, payload, { merge: true });
     } else {
-      payload = Object.assign(payload, { hasPhoto: !!_formPhoto, userId: _uid, createdAt: now });
+      payload = Object.assign(payload, { hasPhoto: !!f.photo, userId: _uid, createdAt: now });
       batch.set(ref, payload);
     }
 
@@ -1353,28 +1607,30 @@ async function _saveForm(next) {
 
     const name = (d.brand + " " + d.name).trim();
     const tail = r === "slow" ? SLOW_NOTE : "";
-    if (_form.mode === "buy" || _form.mode === "promote" || transferring) _toast("🥫 В колекції: " + name + tail);
+    if (f.mode === "buy" || f.mode === "promote" || transferring) _toast("У колекції: " + name + tail);
     else if (targetId) _toast("Оновлено: " + name + tail);
-    else _toast((d.status === "want" ? "⭐ У «Хочу»: " : d.status === "tasted" ? "👅 Куштував: " : "🥫 Додано: ") + name + tail);
+    else _toast((d.status === "want" ? "У «Хочу»: " : d.status === "tasted" ? "Куштував: " : "Додано: ") + name + tail);
 
-    _afterSave(next);
+    _afterSave(f, next);
   } catch (err) {
     _toastErr(err);
   } finally {
-    _saving = false;
-    saveBtn.disabled = false;
-    nextBtn.disabled = false;
+    f.saving = false;
+    if (saveBtn.isConnected) saveBtn.disabled = false;
+    if (nextBtn && nextBtn.isConnected) nextBtn.disabled = false;
   }
 }
 
-function _afterSave(next) {
-  if (next && _form.mode === "new") {
+function _afterSave(f, next) {
+  if (_form !== f) return;
+  if (next && f.mode === "new") {
     _resetFields(true);
-    _form = { mode: "new", id: null };
-    $("cnName").focus();
+    f.id = null;
+    _renderBrandQuick();
+    _q("fName").focus();
     return;
   }
-  _closeOverlay($("cnForm"));
+  _closeLayer(f.rec);
 }
 
 // ================================================================
@@ -1390,6 +1646,7 @@ let _nativeP = null;
 let _nativeBroken = false;
 let _polyP = null;
 let _polyTry = 0;
+let _scanRec = null;
 const _scan = {
   active: false, paused: false, target: "search", gen: 0,
   stream: null, track: null,
@@ -1469,8 +1726,7 @@ function _camErrText(err) {
 
 function _initScanner() {
   $("cnScanSearch").addEventListener("click", () => _scanOpen("search"));
-  $("cnScanForm").addEventListener("click", () => _scanOpen("form"));
-  $("cnScanClose").addEventListener("click", () => _closeOverlay($("cnScan")));
+  $("cnScanClose").addEventListener("click", () => _closeLayer(_scanRec));
   $("cnScanTorch").addEventListener("click", _scanToggleTorch);
   $("cnScanZoom").addEventListener("click", _scanToggleZoom);
   $("cnScanPhoto").addEventListener("click", () => $("cnFileScan").click());
@@ -1489,8 +1745,7 @@ function _initScanner() {
 
 // target: "search" — перевірити в колекції; "form" — підставити в поле форми
 function _scanOpen(target) {
-  const ov = $("cnScan");
-  if (_overlayStack.includes(ov)) return;
+  if (_scanRec && _layers.includes(_scanRec)) return;
   _scan.target = target === "form" ? "form" : "search";
   _scan.active = true;
   _scan.paused = false;
@@ -1501,7 +1756,7 @@ function _scanOpen(target) {
   $("cnScanInput").value = "";
   $("cnScanManualHint").textContent = "";
   _scanTools(null);
-  _openOverlay(ov);
+  _scanRec = _openFull($("cnScan"), { onClose: _scanStop });
   _scanRun(++_scan.gen);
 }
 
@@ -1693,7 +1948,7 @@ function _scanStopCamera() {
   $("cnScan").classList.remove("cn-scan-live");
 }
 
-// Викликається з _closeOverlay — будь-яке закриття (×, «Назад», результат) гасить камеру
+// Будь-яке закриття сканера (×, «Назад», результат) гасить камеру
 function _scanStop() {
   _scan.active = false;
   _scan.paused = false;
@@ -1720,15 +1975,19 @@ function _scanDone(code) {
   if (!_scan.active) return;
   const target = _scan.target;
   try { if (navigator.vibrate) navigator.vibrate(60); } catch (e) { /* noop */ }
-  _closeOverlay($("cnScan"));
+  _closeLayer(_scanRec);
   if (target === "form") {
-    $("cnBarcode").value = code;
-    $("cnExtra").open = true;
-    _checkBarcodeHint();
+    if (_form) {
+      _q("fBarcode").value = code;
+      _q("fExtra").open = true;
+      _checkBarcodeHint();
+    }
     _toast("Штрихкод: " + code);
     return;
   }
+  _closeAll();
   _switchTab("have");
+  _f.sub = "have";
   $("cnSearch").value = code;
   _f.q = code;
   _renderHave();
@@ -1810,12 +2069,18 @@ async function _bcFromImage(det, img) {
 // ================================================================
 //  СТАТИСТИКА
 // ================================================================
+function _bar(name, valHtml, pct) {
+  return '<div><div class="bar-top"><span class="bar-name">' + _esc(name) + '</span><span class="bar-val">' + valHtml + "</span></div>" +
+    '<div class="bar-track"><div class="bar-fill" style="width:' + Math.max(0, Math.min(100, pct)).toFixed(1) + '%"></div></div></div>';
+}
+
 function _renderStats() {
+  _statsDirty = false;
   const panel = $("cnPanelStats");
   if (!panel) return;
+  if (!_loaded) { panel.innerHTML = '<div class="empty">Завантаження…</div>'; return; }
   if (!_cans.length) {
-    panel.innerHTML = '<div class="cn-empty">Статистика з\'явиться, щойно додаси першу банку.</div>' + _backupHtml();
-    _bindBackup();
+    panel.innerHTML = '<div class="empty">Статистика зʼявиться, щойно додаси першу банку.</div>' + _backupHtml();
     return;
   }
 
@@ -1828,127 +2093,114 @@ function _renderStats() {
   const spent = have.reduce((s, c) => s + (parseFloat(c.price) || 0) * _qty(c), 0) +
     tasted.reduce((s, c) => s + (parseFloat(c.price) || 0), 0);
 
-  const tile = (val, lbl) => '<div class="cn-stat"><div class="cn-stat-val">' + val + '</div><div class="cn-stat-lbl">' + lbl + "</div></div>";
-  let html = '<div class="cn-tiles">' +
-    tile(have.length, "унікальних банок") +
-    tile(physical, "банок фізично") +
-    tile(dupes, "дублів на обмін") +
-    tile(want.length, "у «Хочу»") +
-    tile(rated.length, "оцінено на смак") +
-    tile(spent ? Math.round(spent).toLocaleString("uk-UA") + "<small>₴</small>" : "—", "витрачено") +
-  "</div>";
+  let html = '<div class="hero"><div class="hero-label">У колекції</div>' +
+    '<div class="hero-value">' + have.length + ' <span class="hero-unit">' + _plural(have.length, F_CAN) + "</span></div>" +
+    '<div class="hero-sub">' + physical + " фізично · " + dupes + " " + _plural(dupes, F_DUP) + " на обмін</div></div>" +
+    '<div class="card stats3">' +
+      '<div><div class="stat-label">У «Хочу»</div><div class="stat-value">' + want.length + "</div></div>" +
+      '<div><div class="stat-label">Оцінено</div><div class="stat-value">' + rated.length + "</div></div>" +
+      '<div><div class="stat-label">Витрачено</div><div class="stat-value">' +
+        (spent ? Math.round(spent).toLocaleString("uk-UA") + " <small>₴</small>" : "—") + "</div></div>" +
+    "</div>";
 
-  // --- Бренди (одна серія — один колір, підписи — текстом) ---
+  // Бренди в колекції
   const brands = _brandCounts(have);
   if (brands.length) {
     const max = brands[0].n;
-    html += '<div class="cn-sec-title">Бренди в колекції</div><div class="cn-card"><div class="cn-bars">' +
-      brands.map((b) => {
-        const pct = Math.round((b.n / have.length) * 100);
-        return '<div><div class="cn-bar-head"><span>' + _esc(b.label) + "</span><span>" + b.n + " · " + pct + "%</span></div>" +
-          '<div class="cn-bar-track"><div class="cn-bar-fill" style="width:' + (b.n / max * 100).toFixed(1) + '%"></div></div></div>';
-      }).join("") + "</div></div>";
+    html += '<div class="card"><div class="card-title">Бренди</div><div class="bars">' +
+      brands.map((b) => _bar(b.label, b.n + " <span>· " + Math.round((b.n / have.length) * 100) + "%</span>", b.n / max * 100)).join("") +
+      "</div></div>";
   }
 
-  // --- Повнота серій: є / (є + хочу) по брендах ---
+  // Повнота за брендами: є / (є + у «Хочу»)
   const series = {};
   _cans.forEach((c) => {
     if (c.status !== "have" && c.status !== "want") return;
     const k = _norm(c.brand);
-    if (!series[k]) series[k] = { label: c.brand.trim(), have: 0, want: 0, fromWish: 0 };
+    if (!series[k]) series[k] = { label: String(c.brand || "").trim(), have: 0, want: 0, fromWish: 0 };
     series[k][c.status]++;
     if (c.status === "have" && c.fromWish) series[k].fromWish++;
   });
-  // Показуємо бренди, де є «Хочу» або вже закриті бажання (100%)
   const withWant = Object.values(series).filter((s) => s.want > 0 || s.fromWish > 0)
     .sort((a, b) => (b.have / (b.have + b.want)) - (a.have / (a.have + a.want)) || b.have - a.have);
-  html += '<div class="cn-sec-title">Повнота серій</div>';
+  html += '<div class="card"><div class="card-title">Повнота за брендами</div>';
   if (withWant.length) {
-    html += '<div class="cn-sec-note">Скільки з бажаного вже зібрано: є / (є + у «Хочу»).</div>' +
-      '<div class="cn-card"><div class="cn-bars">' +
-      withWant.map((s) => {
-        const total = s.have + s.want;
-        return '<div><div class="cn-bar-head"><span>' + _esc(s.label) + "</span><span>" + s.have + " / " + total + "</span></div>" +
-          '<div class="cn-bar-track"><div class="cn-bar-fill" style="width:' + (s.have / total * 100).toFixed(1) + '%"></div></div></div>';
-      }).join("") + "</div></div>";
+    html += '<div class="card-note">Скільки вже є з усіх відомих банок бренду: є + у «Хочу»</div><div class="bars">' +
+      withWant.map((s) => _bar(s.label, s.have + " <span>з " + (s.have + s.want) + "</span>", s.have / (s.have + s.want) * 100)).join("") +
+      "</div>";
   } else {
-    html += '<div class="cn-sec-note">Додай банки в «Хочу» — тут з\'явиться, скільки лишилось до повної серії кожного бренду.</div>';
+    html += '<div class="card-note" style="margin:0">Додай банки в «Хочу» — тут зʼявиться, скільки лишилось до повної колекції кожного бренду.</div>';
   }
+  html += "</div>";
 
-  // --- Країни маркування ---
+  // Поповнення за 12 місяців
+  html += _monthsHtml(have);
+
+  // Країни маркування
   const byCountry = {};
   have.forEach((c) => {
     const k = _norm(c.country);
     if (!k) return;
-    if (!byCountry[k]) byCountry[k] = { label: c.country.trim(), n: 0 };
+    if (!byCountry[k]) byCountry[k] = { label: String(c.country).trim(), n: 0 };
     byCountry[k].n++;
   });
   const countries = Object.values(byCountry).sort((a, b) => b.n - a.n);
   const noCountry = have.filter((c) => !_norm(c.country)).length;
   if (countries.length) {
-    html += '<div class="cn-sec-title">Країни маркування · ' + countries.length + '</div><div class="cn-card"><div class="cn-list-rows">' +
-      countries.map((x) => '<div class="cn-lrow"><span class="cn-lrow-l">' + (_flag(x.label) || "🏳️") + " " + _esc(x.label) +
-        '</span><span class="cn-lrow-v">' + x.n + "</span></div>").join("") +
-      (noCountry ? '<div class="cn-lrow"><span class="cn-lrow-l" style="color:var(--text-muted)">Не вказано</span><span class="cn-lrow-v">' + noCountry + "</span></div>" : "") +
+    html += '<div class="card"><div class="card-title">Країни маркування</div><div class="rows">' +
+      countries.map((x) => "<div><span>" + (_flag(x.label) ? _flag(x.label) + " " : "") + _esc(x.label) + "</span><span>" + x.n + "</span></div>").join("") +
+      (noCountry ? '<div><span class="muted">Не вказано</span><span>' + noCountry + "</span></div>" : "") +
       "</div></div>";
   }
 
-  // --- Тип випуску та об'єми ---
-  const byEdition = {};
-  have.forEach((c) => { const e = EDITION_LABEL[c.edition] ? c.edition : "regular"; byEdition[e] = (byEdition[e] || 0) + 1; });
-  const byVol = {};
-  have.forEach((c) => { const v = _vol(c); if (v) byVol[v] = (byVol[v] || 0) + 1; });
-  html += '<div class="cn-sec-title">Тип випуску</div><div class="cn-pills">' +
-    Object.keys(EDITION_LABEL).filter((k) => byEdition[k]).map((k) =>
-      '<span class="cn-pill">' + EDITION_LABEL[k] + "<span>" + byEdition[k] + "</span></span>").join("") + "</div>";
-  const vols = Object.keys(byVol).map(Number).sort((a, b) => a - b);
-  if (vols.length) {
-    html += '<div class="cn-sec-title">Об\'єми</div><div class="cn-pills">' +
-      vols.map((v) => '<span class="cn-pill">' + v + " мл<span>" + byVol[v] + "</span></span>").join("") + "</div>";
-  }
-
-  // --- Смак ---
+  // Смак
   if (rated.length) {
     const top = rated.slice().sort((a, b) => parseFloat(b.rating) - parseFloat(a.rating) || (b.updatedAt || 0) - (a.updatedAt || 0)).slice(0, 5);
-    html += '<div class="cn-sec-title">Найсмачніші</div><div class="cn-card"><div class="cn-list-rows">' +
-      top.map((c) => '<div class="cn-lrow"><span class="cn-lrow-l">' + _esc(_title(c)) + '</span><span class="cn-lrow-v">★ ' +
-        _num(parseFloat(c.rating)) + "</span></div>").join("") + "</div></div>";
-
+    html += '<div class="card"><div class="card-title">Смак</div><div class="rows">' +
+      top.map((c) => "<div><span>" + _esc(_title(c)) + "</span><span>★ " + _num(parseFloat(c.rating)) + "</span></div>").join("") + "</div>";
     const byBrand = {};
     rated.forEach((c) => {
       const k = _norm(c.brand);
-      if (!byBrand[k]) byBrand[k] = { label: c.brand.trim(), sum: 0, n: 0 };
+      if (!byBrand[k]) byBrand[k] = { label: String(c.brand || "").trim(), sum: 0, n: 0 };
       byBrand[k].sum += parseFloat(c.rating);
       byBrand[k].n++;
     });
     const avg = Object.values(byBrand).filter((b) => b.n >= 2).sort((a, b) => b.sum / b.n - a.sum / a.n);
     if (avg.length) {
-      html += '<div class="cn-sec-title">Середня оцінка бренду</div><div class="cn-card"><div class="cn-list-rows">' +
-        avg.map((b) => '<div class="cn-lrow"><span class="cn-lrow-l">' + _esc(b.label) + '</span><span class="cn-lrow-v">★ ' +
-          (b.sum / b.n).toFixed(1).replace(".", ",") + " · " + b.n + " оцін.</span></div>").join("") + "</div></div>";
+      html += '<div class="sub-title">Середня оцінка бренду</div><div class="rows">' +
+        avg.map((b) => "<div><span>" + _esc(b.label) + "</span><span>★ " + (b.sum / b.n).toFixed(1).replace(".", ",") + " · " +
+          b.n + " " + _plural(b.n, F_RATE) + "</span></div>").join("") + "</div>";
     }
+    html += "</div>";
   }
 
-  // --- Кофеїн ---
+  // Кофеїн
   const caf = _cans.filter((c) => parseFloat(c.caffeine) > 0);
   if (caf.length) {
     const strongest = caf.slice().sort((a, b) => parseFloat(b.caffeine) - parseFloat(a.caffeine))[0];
     const avgCaf = caf.reduce((s, c) => s + parseFloat(c.caffeine), 0) / caf.length;
-    html += '<div class="cn-sec-title">Кофеїн</div><div class="cn-card"><div class="cn-list-rows">' +
-      '<div class="cn-lrow"><span class="cn-lrow-l">Найміцніша: ' + _esc(_title(strongest)) + '</span><span class="cn-lrow-v">' +
-        _num(parseFloat(strongest.caffeine)) + " мг/100 мл</span></div>" +
-      '<div class="cn-lrow"><span class="cn-lrow-l">Середнє по ' + caf.length + ' банк.</span><span class="cn-lrow-v">' +
-        avgCaf.toFixed(1).replace(".", ",") + " мг/100 мл</span></div>" +
+    html += '<div class="card"><div class="card-title">Кофеїн</div><div class="rows">' +
+      "<div><span>Найміцніша: " + _esc(_title(strongest)) + "</span><span>" + _num(parseFloat(strongest.caffeine)) + " мг/100 мл</span></div>" +
+      "<div><span>Середнє по " + caf.length + " " + _plural(caf.length, F_CAN) + "</span><span>" + avgCaf.toFixed(1).replace(".", ",") + " мг/100 мл</span></div>" +
       "</div></div>";
   }
 
-  // --- Поповнення за 12 місяців ---
-  html += _monthsHtml(have);
+  // Обʼєми й тип випуску
+  const byVol = {};
+  have.forEach((c) => { const v = _vol(c); if (v) byVol[v] = (byVol[v] || 0) + 1; });
+  const byEdition = {};
+  have.forEach((c) => { const e = EDITION_LABEL[c.edition] ? c.edition : "regular"; byEdition[e] = (byEdition[e] || 0) + 1; });
+  const vols = Object.keys(byVol).map(Number).sort((a, b) => a - b);
+  const eds = Object.keys(EDITION_LABEL).filter((k) => byEdition[k]);
+  if (vols.length || eds.length) {
+    html += '<div class="card"><div class="card-title">Обʼєми й тип випуску</div>' +
+      (vols.length ? '<div class="rows">' + vols.map((v) => "<div><span>" + v + " мл</span><span>" + byVol[v] + "</span></div>").join("") + "</div>" : "") +
+      (eds.length ? '<div class="sub-title">Тип випуску</div><div class="rows">' + eds.map((k) => "<div><span>" + EDITION_LABEL[k] + "</span><span>" + byEdition[k] + "</span></div>").join("") + "</div>" : "") +
+      "</div>";
+  }
 
   html += _backupHtml();
   panel.innerHTML = html;
-  _bindMonths(have);
-  _bindBackup();
 }
 
 function _monthBuckets(have) {
@@ -1970,78 +2222,61 @@ function _monthsHtml(have) {
   const buckets = _monthBuckets(have);
   const total = buckets.reduce((s, b) => s + b.n, 0);
   const max = Math.max(1, ...buckets.map((b) => b.n));
-  const maxIdx = buckets.reduce((bi, b, i) => (b.n > buckets[bi].n ? i : bi), 0);
-  const last = buckets.length - 1;
   const cols = buckets.map((b, i) => {
     const h = b.n ? Math.max(4, Math.round((b.n / max) * 100)) : 0;
-    // Підписуємо лише максимум і поточний місяць; решта — по натисканню
-    const label = b.n && (i === maxIdx || i === last) ? '<span class="cn-col-val">' + b.n + "</span>" : "";
-    return '<div class="cn-col' + (b.n ? "" : " zero") + (i === _monthSel ? " sel" : "") + '" data-i="' + i + '" title="' +
-      MONTHS_FULL[b.m] + " " + b.y + ": " + b.n + '">' + label +
-      '<div class="cn-col-bar" style="height:' + h + '%"></div></div>';
+    return '<button type="button" class="col' + (b.n ? "" : " zero") + (i === _monthSel ? " sel" : "") + '" data-i="' + i +
+      '" aria-label="' + MONTHS_FULL[b.m] + " " + b.y + ": " + b.n + '"><span class="col-bar" style="height:' + h + '%"></span></button>';
   }).join("");
   const labels = buckets.map((b) => "<span>" + MONTHS[b.m] + "</span>").join("");
-  return '<div class="cn-sec-title">Поповнення колекції</div><div class="cn-card cn-months">' +
-    '<div class="cn-months-readout" id="cnMonthReadout">' + _monthReadout(buckets, _monthSel, total) + "</div>" +
-    '<div class="cn-cols">' + cols + '</div><div class="cn-col-labels">' + labels + "</div></div>";
+  return '<div class="card"><div class="card-title">Поповнення за 12 місяців</div>' +
+    '<div class="readout" id="cnMonthReadout">' + _monthReadout(buckets, _monthSel, total) + "</div>" +
+    '<div class="cols">' + cols + '</div><div class="col-labels">' + labels + "</div></div>";
 }
 
 function _monthReadout(buckets, i, total) {
   if (i >= 0 && buckets[i]) {
     const b = buckets[i];
-    return MONTHS_FULL[b.m] + " " + b.y + ": " + b.n + " <span>нових банок</span>";
+    return MONTHS_FULL[b.m] + " " + b.y + ": " + b.n + " <span>" + (b.n === 1 ? "нова банка" : (b.n > 1 && b.n < 5 ? "нові банки" : "нових банок")) + "</span>";
   }
-  return "За 12 місяців: " + total + " <span>нових банок · натисни на стовпчик</span>";
+  return total + " " + (total % 10 === 1 && total % 100 !== 11 ? "нова банка" : (total % 10 > 1 && total % 10 < 5 && (total % 100 < 10 || total % 100 > 20) ? "нові банки" : "нових банок")) +
+    " <span>· натисни на стовпчик</span>";
 }
 
-function _bindMonths(have) {
-  const cols = document.querySelectorAll("#cnPanelStats .cn-col");
-  if (!cols.length) return;
-  const buckets = _monthBuckets(have);
-  const total = buckets.reduce((s, b) => s + b.n, 0);
-  cols.forEach((col) => {
-    col.addEventListener("click", () => {
-      const i = parseInt(col.dataset.i);
-      _monthSel = _monthSel === i ? -1 : i;
-      cols.forEach((x) => x.classList.toggle("sel", parseInt(x.dataset.i) === _monthSel));
-      $("cnMonthReadout").innerHTML = _monthReadout(buckets, _monthSel, total);
-    });
-  });
+function _onStatsClick(e) {
+  const col = e.target.closest(".col[data-i]");
+  if (col) {
+    const i = parseInt(col.dataset.i, 10);
+    _monthSel = _monthSel === i ? -1 : i;
+    const have = _cans.filter((c) => c.status === "have");
+    const buckets = _monthBuckets(have);
+    const total = buckets.reduce((s, b) => s + b.n, 0);
+    document.querySelectorAll("#cnPanelStats .col").forEach((x) => x.classList.toggle("sel", parseInt(x.dataset.i, 10) === _monthSel));
+    $("cnMonthReadout").innerHTML = _monthReadout(buckets, _monthSel, total);
+    return;
+  }
+  const act = e.target.closest("[data-backup]");
+  if (!act) return;
+  if (act.dataset.backup === "csv") _exportCSV();
+  else if (act.dataset.backup === "json") _exportJSON(act);
+  else if (act.dataset.backup === "restore") $("cnFileImport").click();
 }
 
 // ================================================================
 //  РЕЗЕРВНА КОПІЯ: CSV (таблиця) і JSON (усе, з фото) + відновлення
 // ================================================================
 function _backupHtml() {
-  return '<div class="cn-sec-title">Резервна копія</div>' +
-    '<div class="cn-backup">' +
-      '<button type="button" id="cnExpCsv">📊 Таблиця CSV</button>' +
-      '<button type="button" id="cnExpJson">💾 Повна копія JSON</button>' +
-      '<button type="button" id="cnImpJson" class="cn-restore">⬆ Відновити з JSON</button>' +
+  const row = (k, title, sub) => '<button type="button" class="drawer-row" data-backup="' + k + '">' +
+    '<span class="drawer-row-text"><span class="drawer-row-title">' + title + '</span><span class="drawer-row-sub">' + sub + "</span></span>" + ICONS.chev + "</button>";
+  return '<h2 class="section-title cn-section">Резервна копія</h2><div class="list backup">' +
+    row("csv", "Таблиця CSV", "Відкривається в Excel і Google Таблицях") +
+    row("json", "Повна копія JSON", "Усі банки разом із фото") +
+    row("restore", "Відновити з JSON", "Повертає банки з файлу копії") +
     "</div>";
-}
-
-function _bindBackup() {
-  const csv = $("cnExpCsv");
-  const json = $("cnExpJson");
-  const imp = $("cnImpJson");
-  if (csv) csv.addEventListener("click", _exportCSV);
-  if (json) json.addEventListener("click", _exportJSON);
-  if (imp) imp.addEventListener("click", () => $("cnFileImport").click());
-  const file = $("cnFileImport");
-  if (file && !file.dataset.bound) {
-    file.dataset.bound = "1";
-    file.addEventListener("change", () => {
-      const f = file.files && file.files[0];
-      file.value = "";
-      if (f) _importJSON(f);
-    });
-  }
 }
 
 function _exportCSV() {
   if (!_cans.length) { _toast("Колекція порожня"); return; }
-  const headers = ["Статус", "Бренд", "Назва", "Об'єм, мл", "Серія", "Тип випуску", "Країна", "Рік", "Штрихкод",
+  const headers = ["Статус", "Бренд", "Назва", "Обʼєм, мл", "Серія", "Тип випуску", "Країна", "Рік", "Штрихкод",
     "Стан", "Кількість", "Дата", "Де", "Ціна, ₴", "Подарунок від", "Оцінка", "Кофеїн, мг/100 мл", "Цукор",
     "Пріоритет", "Де шукати", "Нотатка"];
   const order = { have: 0, want: 1, tasted: 2 };
@@ -2059,10 +2294,10 @@ function _exportCSV() {
   _toast("Таблицю збережено");
 }
 
-async function _exportJSON() {
+async function _exportJSON(btn) {
   if (!_cans.length) { _toast("Колекція порожня"); return; }
-  const btn = $("cnExpJson");
-  if (btn) { btn.disabled = true; btn.textContent = "Збираю фото…"; }
+  if (btn) btn.disabled = true;
+  _toast("Збираю фото…");
   try {
     const snap = await getDocs(collection(db, "can_photos"));
     const photos = {};
@@ -2080,11 +2315,11 @@ async function _exportJSON() {
       photos,
     };
     _download("cans_backup_" + _todayLocal() + ".json", new Blob([JSON.stringify(payload)], { type: "application/json" }));
-    _toast("Копію збережено: " + _cans.length + " банок");
+    _toast("Копію збережено: " + _cans.length + " " + _plural(_cans.length, F_CAN));
   } catch (err) {
     _toastErr(err);
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "💾 Повна копія JSON"; }
+    if (btn && btn.isConnected) btn.disabled = false;
   }
 }
 
@@ -2102,8 +2337,9 @@ async function _importJSON(file) {
   }
   const items = data.cans.filter((c) => c && typeof c.id === "string" && c.id && !/[\/]/.test(c.id) && c.brand);
   if (!items.length) { _toast("У файлі немає банок", "err"); return; }
-  const ch = await _choice("Відновити " + items.length + " банок з файлу від " +
-    _fmtDate(String(data.exportedAt || "").slice(0, 10)) + "? Записи з тими самими ID буде перезаписано, решта колекції не зміниться.",
+  const ch = await _choice("Відновити з копії?",
+    items.length + " " + _plural(items.length, F_CAN) + " з файлу від " + _fmtDate(String(data.exportedAt || "").slice(0, 10)) +
+    ". Записи з тими самими ID буде перезаписано, решта колекції не зміниться.",
     [["ok", "Відновити"], ["cancel", "Скасувати"]]);
   if (ch !== "ok") return;
 
@@ -2112,6 +2348,7 @@ async function _importJSON(file) {
   let ops = 0;
   let bytes = 0;
   let done = 0;
+  _statusLock = true;
   try {
     for (const c of items) {
       const rest = Object.assign({}, c);
@@ -2134,13 +2371,15 @@ async function _importJSON(file) {
         await batch.commit();
         batch = writeBatch(db);
         ops = 0; bytes = 0;
-        $("status").innerText = "Відновлено " + done + " / " + items.length;
+        _setStatus("Відновлено " + done + " з " + items.length, "");
       }
     }
     if (ops) await batch.commit();
-    $("status").innerText = "Хмара синхронізована";
-    _toast("Відновлено: " + done + " банок");
+    _toast("Відновлено: " + done + " " + _plural(done, F_CAN));
   } catch (err) {
     _toastErr(err);
+  } finally {
+    _statusLock = false;
+    _statusIdle();
   }
 }
