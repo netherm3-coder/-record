@@ -6,8 +6,9 @@
 //                 brand, name, volume, series, edition, country, year, barcode,
 //                 condition, qty, acquiredDate, place, price, giftFrom,
 //                 rating, caffeine, sugar, priority, whereToFind, note,
-//                 hasPhoto, fromWish, userId, createdAt, updatedAt }
+//                 hasPhoto, fromWish, userId, addedBy, createdAt, updatedAt }
 //    can_photos { kind: "t" | "f", canId, data (JPEG dataURL), userId, updatedAt }
+//               userId — власник колекції (ADMIN_UID), addedBy — акаунт, що вніс банку
 //               id = <canId>_t — мініатюра (~10 КБ) для сітки
 //               id = <canId>_f — фото (~100 КБ), вантажиться лише в картці
 //
@@ -27,11 +28,21 @@ import {
   browserLocalPersistence, indexedDBLocalPersistence, browserSessionPersistence,
 } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
 
-// Власник — акаунт з ADMIN_UID (firebase-config.js); інший акаунт проєкту бачить те саме, що гість.
-// Через простір імен: старий firebase-config.js без ADMIN_UID не ламає сторінку.
+// Власник — акаунт з ADMIN_UID (firebase-config.js).
+// Помічники — CANS_EDITORS { UID: "Ім'я" }: їм відкрито лише Банки. Вони вносять банки
+// у колекцію власника і змінюють будь-які, а видаляють лише додані ними; резервної копії не бачать.
+// Будь-який інший акаунт проєкту бачить те саме, що гість (404).
+// Справжній захист — правила Firestore (там ті самі UID); тут лише інтерфейс.
+// Через простір імен: старий firebase-config.js без ADMIN_UID чи CANS_EDITORS не ламає сторінку.
 import * as _cfgNs from "../firebase-config.js";
 const _ADMIN_UID = String(_cfgNs.ADMIN_UID || "");
 const _isOwner = (u) => !!u && (!_ADMIN_UID || u.uid === _ADMIN_UID);
+const _EDITORS = (() => {
+  const e = _cfgNs.CANS_EDITORS;
+  if (Array.isArray(e)) return Object.fromEntries(e.map((uid) => [String(uid), ""]));
+  return e && typeof e === "object" ? Object.assign({}, e) : {};
+})();
+const _isEditor = (u) => !!u && !!_ADMIN_UID && !_isOwner(u) && Object.prototype.hasOwnProperty.call(_EDITORS, u.uid);
 
 const app = initializeApp(firebaseConfig);
 let db;
@@ -208,7 +219,10 @@ function _download(filename, blob) {
 // ================================================================
 //  СТАН
 // ================================================================
-let _uid = null;
+let _uid = null;           // хто увійшов
+let _ownerUid = null;      // чия колекція (власник — і для помічника)
+let _editor = false;       // увійшов помічник
+let _authUid;              // перший стан входу; зміна акаунта — перезавантаження сторінки
 let _cans = [];
 let _loaded = false;
 let _loadErr = false;
@@ -255,7 +269,13 @@ window.addEventListener("offline", () => { if (_inited) _statusIdle(); });
 //  ДОСТУП
 // ================================================================
 onAuthStateChanged(auth, (user) => {
-  if (!_isOwner(user)) {
+  // Інший акаунт у цій самій вкладці (вийшов або увійшов деінде) — починаємо з нуля:
+  // інакше лишилися б права й підписка попереднього
+  const uid = user ? user.uid : null;
+  if (_authUid !== undefined && _authUid !== uid) { location.reload(); return; }
+  _authUid = uid;
+  const owner = _isOwner(user);
+  if (!owner && !_isEditor(user)) {
     _closeAll();
     $("cnContent").hidden = true;
     $("cnFoot").hidden = true;
@@ -265,6 +285,8 @@ onAuthStateChanged(auth, (user) => {
     return;
   }
   _uid = user.uid;
+  _editor = !owner;
+  _ownerUid = _ADMIN_UID || user.uid;
   $("cn404").hidden = true;
   _statusEl.hidden = false;
   themeBtn.hidden = false;
@@ -288,7 +310,7 @@ function _listen() {
     _pending = !!(snap.metadata && snap.metadata.hasPendingWrites);
     _cans = snap.docs
       .map((d) => Object.assign({ id: d.id }, d.data()))
-      .filter((c) => !c.userId || c.userId === _uid);
+      .filter((c) => !c.userId || c.userId === _ownerUid);
     _loaded = true;
     _loadErr = false;
     _statsDirty = true;
@@ -848,6 +870,7 @@ function _openDetail(id) {
     if (a === "buy") { disarm(); _openForm({ mode: "buy", id: c.id }, rec); return; }
     if (a === "promote") { disarm(); _openForm({ mode: "promote", id: c.id }, rec); return; }
     if (a === "del") {
+      if (!_canDelete(c)) return;
       if (!delArmed) {
         act.textContent = "Точно видалити?";
         act.classList.add("armed");
@@ -859,6 +882,17 @@ function _openDetail(id) {
     }
   };
   rec.render();
+}
+
+// Помічник видаляє лише те, що вніс сам; власник — усе
+const _canDelete = (c) => !_editor || (!!c.addedBy && c.addedBy === _uid);
+// «Хто додав» — лише для банок, внесених не власником
+function _addedByLabel(c) {
+  const by = typeof c.addedBy === "string" ? c.addedBy : "";
+  if (!by || by === _ownerUid) return "";
+  if (by === _uid) return "Ти";
+  const name = _EDITORS[by];
+  return name ? _esc(String(name)) : "Інший акаунт";
 }
 
 function _drow(label, value) {
@@ -907,6 +941,7 @@ function _detailHtml(c) {
   rows += _drow("Кофеїн", parseFloat(c.caffeine) ? _num(parseFloat(c.caffeine)) + " мг/100 мл" : "");
   rows += _drow("Штрихкод", c.barcode ? '<span class="selectable">' + _esc(c.barcode) + "</span>" : "");
   if (c.fromWish) rows += _drow("Звідки", "Закрито з «Хочу»");
+  rows += _drow("Хто додав", _addedByLabel(c));
 
   let main = "";
   if (c.status === "want") main = '<button type="button" class="btn btn-primary btn-block" data-act="buy">Купив — у колекцію</button>';
@@ -920,8 +955,8 @@ function _detailHtml(c) {
       (c.note ? '<div class="note selectable">' + _esc(c.note) + "</div>" : "") +
     "</div>" +
     '<div class="sheet-foot">' + main +
-      '<div class="sheet-actions">' +
-        '<button type="button" class="btn btn-danger" data-act="del">Видалити</button>' +
+      '<div class="sheet-actions' + (_canDelete(c) ? "" : " one") + '">' +
+        (_canDelete(c) ? '<button type="button" class="btn btn-danger" data-act="del">Видалити</button>' : "") +
         '<button type="button" class="btn btn-secondary" data-act="edit">Змінити</button>' +
       "</div>" +
     "</div>";
@@ -1584,8 +1619,8 @@ async function _saveForm(next) {
     const batch = writeBatch(db);
     if (f.photo) {
       payload.hasPhoto = true;
-      batch.set(doc(db, "can_photos", ref.id + "_t"), { kind: "t", canId: ref.id, data: f.photo.thumb, userId: _uid, updatedAt: now });
-      batch.set(doc(db, "can_photos", ref.id + "_f"), { kind: "f", canId: ref.id, data: f.photo.full, userId: _uid, updatedAt: now });
+      batch.set(doc(db, "can_photos", ref.id + "_t"), { kind: "t", canId: ref.id, data: f.photo.thumb, userId: _ownerUid, updatedAt: now });
+      batch.set(doc(db, "can_photos", ref.id + "_f"), { kind: "f", canId: ref.id, data: f.photo.full, userId: _ownerUid, updatedAt: now });
       _fullCache[ref.id] = f.photo.full;
       _thumbs[ref.id] = f.photo.thumb;
     } else if (f.photoRemoved && targetId && f.mode !== "new") {
@@ -1599,7 +1634,7 @@ async function _saveForm(next) {
     if (targetId) {
       batch.set(ref, payload, { merge: true });
     } else {
-      payload = Object.assign(payload, { hasPhoto: !!f.photo, userId: _uid, createdAt: now });
+      payload = Object.assign(payload, { hasPhoto: !!f.photo, userId: _ownerUid, addedBy: _uid, createdAt: now });
       batch.set(ref, payload);
     }
 
@@ -2255,7 +2290,7 @@ function _onStatsClick(e) {
     return;
   }
   const act = e.target.closest("[data-backup]");
-  if (!act) return;
+  if (!act || _editor) return;
   if (act.dataset.backup === "csv") _exportCSV();
   else if (act.dataset.backup === "json") _exportJSON(act);
   else if (act.dataset.backup === "restore") $("cnFileImport").click();
@@ -2265,6 +2300,7 @@ function _onStatsClick(e) {
 //  РЕЗЕРВНА КОПІЯ: CSV (таблиця) і JSON (усе, з фото) + відновлення
 // ================================================================
 function _backupHtml() {
+  if (_editor) return "";
   const row = (k, title, sub) => '<button type="button" class="drawer-row" data-backup="' + k + '">' +
     '<span class="drawer-row-text"><span class="drawer-row-title">' + title + '</span><span class="drawer-row-sub">' + sub + "</span></span>" + ICONS.chev + "</button>";
   return '<h2 class="section-title cn-section">Резервна копія</h2><div class="list backup">' +
@@ -2324,6 +2360,7 @@ async function _exportJSON(btn) {
 }
 
 async function _importJSON(file) {
+  if (_editor) return;
   let data;
   try {
     data = JSON.parse(await file.text());
@@ -2353,17 +2390,17 @@ async function _importJSON(file) {
     for (const c of items) {
       const rest = Object.assign({}, c);
       delete rest.id;
-      rest.userId = _uid;
+      rest.userId = _ownerUid;
       const ph = photos[c.id] || {};
       rest.hasPhoto = !!(ph.t || ph.f);
       batch.set(doc(db, "cans", c.id), rest);
       ops++; bytes += 2000;
       if (typeof ph.t === "string" && ph.t.startsWith("data:image/")) {
-        batch.set(doc(db, "can_photos", c.id + "_t"), { kind: "t", canId: c.id, data: ph.t, userId: _uid, updatedAt: Date.now() });
+        batch.set(doc(db, "can_photos", c.id + "_t"), { kind: "t", canId: c.id, data: ph.t, userId: _ownerUid, updatedAt: Date.now() });
         ops++; bytes += ph.t.length;
       }
       if (typeof ph.f === "string" && ph.f.startsWith("data:image/")) {
-        batch.set(doc(db, "can_photos", c.id + "_f"), { kind: "f", canId: c.id, data: ph.f, userId: _uid, updatedAt: Date.now() });
+        batch.set(doc(db, "can_photos", c.id + "_f"), { kind: "f", canId: c.id, data: ph.f, userId: _ownerUid, updatedAt: Date.now() });
         ops++; bytes += ph.f.length;
       }
       done++;

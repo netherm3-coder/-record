@@ -215,6 +215,7 @@ input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; marg
   border-top: 1px solid var(--line);
 }
 .sheet-foot .sheet-actions { margin-top: 0; }
+.sheet-actions.one { grid-template-columns: 1fr; } /* помічник: чужу банку не видалити */
 .sheet-foot .link-btn { justify-self: center; padding: 4px 0; }
 .sheet-msg { margin-top: 6px; font-size: 15px; line-height: 1.45; }
 .choice { display: grid; gap: 8px; margin-top: 16px; }
