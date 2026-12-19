@@ -1,4 +1,4 @@
-const CACHE_NAME = "records-room-v19";
+const CACHE_NAME = "records-room-v20";
 
 const BYPASS = [
   /firestore\.googleapis\.com/,
@@ -17,6 +17,8 @@ self.addEventListener("install", () => self.skipWaiting());
 
 self.addEventListener("message", (event) => {
   if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
+  // Налаштування → «Оновити додаток» показують версію — назву цього кешу
+  if (event.data && event.data.type === "VERSION" && event.ports && event.ports[0]) event.ports[0].postMessage(CACHE_NAME);
 });
 
 self.addEventListener("activate", (event) => {
@@ -48,6 +50,8 @@ self.addEventListener("fetch", (event) => {
         }
         return res;
       })
-      .catch(() => caches.match(req).then((c) => c || caches.match("./index.html")))
+      // Офлайн і копії немає: сторінці — головна, решті (скрипти з CDN, картинки) — помилка мережі.
+      // Раніше головна йшла на будь-який запит, і браузер намагався виконати HTML як скрипт.
+      .catch(() => caches.match(req).then((c) => c || (req.mode === "navigate" ? caches.match("./index.html") : Response.error())))
   );
 });

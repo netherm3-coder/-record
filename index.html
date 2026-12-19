@@ -7,9 +7,11 @@
     <meta name="theme-color" content="#000000" />
     <title>Кімната Рекордів</title>
     <script>
-      // Тема — до першого малювання, щоб світла не блимала темною (ключ спільний із Фундаментом)
+      // Тема — до першого малювання, щоб світла не блимала темною (ключ спільний для всіх сторінок)
       try {
-        if (localStorage.getItem("workoutTheme") === "light") {
+        // «system» — як у телефоні (та сама логіка, що в theme.js)
+        var t = localStorage.getItem("workoutTheme");
+        if (t === "light" || (t === "system" && window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches)) {
           document.documentElement.setAttribute("data-theme", "light");
           document.querySelector('meta[name="theme-color"]').setAttribute("content", "#ffffff");
         }
@@ -57,7 +59,6 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
       </button>
       <h1 class="appbar-title">Кімната Рекордів</h1>
-      <button type="button" id="themeToggle" class="icon-btn" aria-label="Світла тема"></button>
     </header>
     <div id="status" class="status" role="status">Підключення…</div>
 
@@ -117,55 +118,18 @@
         </a>
       </div>
 
+      <!-- Вхід і вихід, тема, експорт, встановлення й оновлення — у Налаштуваннях (грудень 2026) -->
       <div class="drawer-group">
-        <button type="button" id="exportRecordsBtn" class="drawer-row">
-          <svg class="drawer-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
-          <span class="drawer-row-title">Експорт рекордів</span>
-        </button>
-        <button type="button" id="infoBtn" class="drawer-row">
-          <svg class="drawer-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 7.8v.2" /></svg>
-          <span class="drawer-row-title">Як це працює?</span>
-        </button>
-        <button type="button" id="installPwaBtn" class="drawer-row">
-          <svg class="drawer-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5" /><path d="M12 8v6M9.5 11.5L12 14l2.5-2.5" /></svg>
-          <span class="drawer-row-title">Встановити додаток</span>
-        </button>
-      </div>
-
-      <div class="drawer-group">
-        <!-- Увійшов акаунт, що не є власником (ADMIN_UID у firebase-config.js): лише перегляд; помічнику — Банки -->
-        <p class="drawer-note" id="notOwnerNote" hidden>
-          <span id="notOwnerText">Цей акаунт не власника — лише перегляд.</span>
-          <span class="drawer-note-uid" id="notOwnerUidRow">UID: <span class="selectable" id="notOwnerUid"></span></span>
-        </p>
-        <button type="button" id="adminLoginBtn" class="drawer-row">
-          <svg class="drawer-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M9.5 16l4-4-4-4M13.5 12H4" /></svg>
-          <span class="drawer-row-title">Увійти</span>
-        </button>
-        <button type="button" id="logoutBtn" class="drawer-row drawer-row-danger" style="display: none">
-          <svg class="drawer-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 16l4-4-4-4M19 12H9" /></svg>
-          <span class="drawer-row-title">Вийти</span>
+        <button type="button" id="drawerSettings" class="drawer-row" data-open-tab="tab-settings">
+          <svg class="drawer-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 3.2h3.4l.5 2.4 1.6.9 2.3-.8 1.7 2.9-1.8 1.6v1.8l1.8 1.6-1.7 2.9-2.3-.8-1.6.9-.5 2.4h-3.4l-.5-2.4-1.6-.9-2.3.8-1.7-2.9 1.8-1.6v-1.8L4.2 8.6l1.7-2.9 2.3.8 1.6-.9z" /><circle cx="12" cy="12" r="2.8" /></svg>
+          <span class="drawer-row-title">Налаштування</span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
         </button>
       </div>
     </nav>
     <div id="menuOverlay" class="scrim"></div>
 
     <div class="container">
-      <!-- form + autocomplete: менеджер паролів браузера пропонує зберегти й сам підставляє -->
-      <form id="loginSection" class="card login-card" autocomplete="on" novalidate>
-        <div class="section-title login-title">Вхід</div>
-        <input type="email" id="loginEmail" name="email" autocomplete="username" inputmode="email" placeholder="Ваш Email" />
-        <input
-          type="password"
-          id="loginPass"
-          name="password"
-          autocomplete="current-password"
-          placeholder="Пароль"
-          class="login-input-mt"
-        />
-        <button type="submit" id="loginBtn" class="primary-btn login-btn">Увійти</button>
-        <div id="loginError" class="login-error"></div>
-      </form>
 
       <!-- === TAB: DASHBOARD === -->
       <div id="tab-dashboard" class="tab-content active">
@@ -294,6 +258,94 @@
       <!-- === TAB: ACHIEVEMENTS === -->
       <div id="tab-achievements" class="tab-content">
         <div id="achievementsContainer" class="achievements-container"></div>
+      </div>
+
+      <!-- === TAB: SETTINGS (лише з меню) === -->
+      <div id="tab-settings" class="tab-content">
+        <div class="sec-head">
+          <h2 class="sec-title">Налаштування</h2>
+        </div>
+
+        <!-- Акаунт: хто увійшов (Власник / Помічник / Інший акаунт / Гість), вхід і вихід -->
+        <div class="card set-card" id="setAccount">
+          <div class="set-who">
+            <span class="set-avatar"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="3.5" /><path d="M5 20a7 7 0 0 1 14 0" /></svg></span>
+            <span class="set-who-text">
+              <span class="set-role" id="setRole">Гість</span>
+              <span class="set-email" id="setEmail">Лише перегляд</span>
+              <span class="set-note" id="setNote" hidden></span>
+            </span>
+          </div>
+          <button type="button" id="setLoginRow" class="drawer-row">
+            <svg class="drawer-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4M9.5 16l4-4-4-4M13.5 12H4" /></svg>
+            <span class="drawer-row-title">Увійти</span>
+            <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+          </button>
+          <button type="button" id="setLogoutRow" class="drawer-row set-danger" hidden>
+            <svg class="drawer-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 16l4-4-4-4M19 12H9" /></svg>
+            <span class="drawer-row-title">Вийти</span>
+          </button>
+        </div>
+        <!-- form + autocomplete: менеджер паролів браузера пропонує зберегти й сам підставляє -->
+        <form id="loginSection" class="card login-card" autocomplete="on" novalidate>
+          <div class="section-title login-title">Вхід</div>
+          <input type="email" id="loginEmail" name="email" autocomplete="username" inputmode="email" placeholder="Email" />
+          <input
+            type="password"
+            id="loginPass"
+            name="password"
+            autocomplete="current-password"
+            placeholder="Пароль"
+            class="login-input-mt"
+          />
+          <button type="submit" id="loginBtn" class="primary-btn login-btn">Увійти</button>
+          <div id="loginError" class="login-error"></div>
+        </form>
+
+        <!-- Тема: та сама на всіх сторінках; «Системна» — як у телефоні -->
+        <div class="card set-card set-theme">
+          <div class="set-label" id="setThemeLabel">Тема</div>
+          <div class="seg" id="setTheme" role="radiogroup" aria-labelledby="setThemeLabel">
+            <button type="button" role="radio" aria-checked="true" data-theme-mode="dark">Темна</button>
+            <button type="button" role="radio" aria-checked="false" data-theme-mode="light">Світла</button>
+            <button type="button" role="radio" aria-checked="false" data-theme-mode="system">Системна</button>
+          </div>
+        </div>
+
+        <div class="card set-card">
+          <button type="button" id="setPedestalRow" class="drawer-row" hidden>
+            <svg class="drawer-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></svg>
+            <span class="drawer-row-text"><span class="drawer-row-title">Рекорди на Головній</span><span class="drawer-row-sub" id="setPedestalSub"></span></span>
+            <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+          </button>
+          <button type="button" id="setExportRow" class="drawer-row">
+            <svg class="drawer-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
+            <span class="drawer-row-text"><span class="drawer-row-title">Експорт рекордів</span><span class="drawer-row-sub">CSV або PDF</span></span>
+            <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+          </button>
+        </div>
+
+        <div class="card set-card">
+          <button type="button" id="setInstallRow" class="drawer-row">
+            <svg class="drawer-ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5" /><path d="M12 8v6M9.5 11.5L12 14l2.5-2.5" /></svg>
+            <span class="drawer-row-text"><span class="drawer-row-title">Встановити на головний екран</span><span class="drawer-row-sub">Без браузера, працює офлайн</span></span>
+            <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+          </button>
+          <button type="button" id="setUpdateRow" class="drawer-row">
+            <svg class="drawer-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66" /><path d="M20 4v4h-4" /></svg>
+            <span class="drawer-row-text"><span class="drawer-row-title">Оновити додаток</span><span class="drawer-row-sub" id="setVersion">Версія…</span></span>
+          </button>
+        </div>
+
+        <details class="card set-card set-more more">
+          <summary>Як рахуються рекорди</summary>
+          <div class="set-more-body">
+            <p><b>Силовий індекс.</b> 10 підтягувань з +16 кг оцінюються вище, ніж 15 без ваги. Позначка «рекорд» у журналі — за найкращий індекс, а не за кількість.</p>
+            <p><b>1ПМ, формула Еплі.</b> Теоретичний максимум на одне повторення з урахуванням ваги тіла. Понад 10 повторів рахуються як 10 — далі формула завищує.</p>
+            <p><b>Звання.</b> 1ПМ у підтягуваннях, поділений на вагу тіла, за найкращим підходом за 90 днів: Рекрут, Атлет, КМС, Еліта. Без тренувань звання падає, рекорд за весь час лишається в «Рекордах».</p>
+            <p><b>Біг.</b> Кожна дистанція — окрема вправа з власним рекордом.</p>
+          </div>
+        </details>
       </div>
 
       <!-- === НИЖНЯ ПАНЕЛЬ: три вкладки + кнопка «+» (лише власнику) === -->
@@ -631,49 +683,19 @@
         </div>
       </section>
 
-      <!-- === ВІКНА ЛИШЕ В ПАНЕЛЯХ: інструкція, деталі запису, ціль, рекорди на Головній === -->
-      <!-- Як це працює -->
-      <section id="infoModal" class="sheet sheet-tall" role="dialog" aria-modal="true" aria-labelledby="infoSheetTitle" tabindex="-1" hidden>
+      <!-- === ВІКНА ЛИШЕ В ПАНЕЛЯХ: встановлення, деталі запису, ціль, рекорди на Головній === -->
+      <!-- Як встановити, коли браузер не дає кнопку встановлення сам -->
+      <section id="installSheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="installSheetTitle" tabindex="-1" hidden>
         <div class="sheet-handle"></div>
         <div class="sheet-head">
-          <h2 class="sheet-title" id="infoSheetTitle">Як це працює?</h2>
-          <button type="button" id="closeInfoBtn" class="icon-btn" data-sheet-close aria-label="Закрити">
+          <h2 class="sheet-title" id="installSheetTitle">Встановити на головний екран</h2>
+          <button type="button" class="icon-btn" data-sheet-close aria-label="Закрити">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
           </button>
         </div>
-        <div class="sheet-body info-body">
-          <p class="info-intro">
-            Персональна система для відстеження спортивних рекордів, тіла, фінансів
-            і особистих досягнень. Працює офлайн, синхронізується через хмару.
-          </p>
-          <h3>Доступ</h3>
-          <ul>
-            <li><b>Гість</b> бачить рекорди, графіки, Зал слави й лічильники тверезості.</li>
-            <li><b>Власник</b> входить через меню → «Увійти як адмін». Пароль пам'ятає менеджер паролів браузера — наступного разу вхід автоматичний.</li>
-            <li><b>Власник бачить</b> кнопку «+» внизу (рекорд, вага, фото), редагування й видалення записів, карту тіла, фото й приватні розділи в меню.</li>
-          </ul>
-          <h3>Рекорди</h3>
-          <ul>
-            <li><b>Силовий індекс:</b> 10 підтягувань з +16 кг оцінюється вище, ніж 15 без ваги. Позначка «рекорд» у журналі — за найкращий результат за індексом, а не за кількістю.</li>
-            <li><b>1ПМ (формула Еплі):</b> теоретичний максимум на одне повторення з урахуванням ваги тіла. Повтори понад 10 рахуються як 10 — далі формула завищує.</li>
-            <li><b>Звання:</b> коефіцієнт відносної сили в підтягуваннях (1ПМ / вага тіла) за найкращим підходом за 90 днів — Рекрут, Атлет, КМС або Еліта. Не тренуєшся — звання падає; рекорд за весь час лишається в «Рекордах».</li>
-            <li><b>Біг:</b> кожна дистанція (3 км, 5 км, 100 м) — окрема вправа з власним рекордом.</li>
-            <li><b>Цілі:</b> у рекорді на Головній — «Задати ціль», з'явиться смуга прогресу.</li>
-            <li><b>Журнал:</b> дотик до запису — деталі, зміна від попереднього, посилання.</li>
-          </ul>
-          <h3>Тіло</h3>
-          <ul>
-            <li><b>Вага й ІМТ:</b> зріст запам'ятовується, ІМТ рахується з категорією.</li>
-            <li><b>Карта пропорцій:</b> останні заміри на силуеті зі зміною від попередніх.</li>
-            <li><b>Тверезість:</b> лічильники днів без алкоголю й куріння.</li>
-          </ul>
-          <h3>Інше</h3>
-          <ul>
-            <li><b>Досягнення й фото</b> — у меню.</li>
-            <li><b>Бекап:</b> меню → «Експорт рекордів» (CSV або PDF).</li>
-            <li><b>Фундамент:</b> капітал до цілі й журнал доходів — у меню.</li>
-            <li><b>Додаток:</b> можна встановити на головний екран, працює офлайн.</li>
-          </ul>
+        <div class="sheet-body">
+          <ol class="install-steps" id="installSteps"></ol>
+          <p class="hint" id="installHint" hidden></p>
         </div>
       </section>
 

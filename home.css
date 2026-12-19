@@ -69,22 +69,6 @@ body {
   opacity: 1;
   pointer-events: auto;
 }
-/* Увійшов не власник: пояснення над «Вийти» */
-.drawer-note {
-  margin: 0 0 4px;
-  padding: 6px 12px;
-  font-size: 13px;
-  line-height: 1.45;
-  color: var(--text-2);
-}
-.drawer-note[hidden] { display: none; }
-.drawer-note-uid {
-  display: block;
-  margin-top: 2px;
-  font-size: 12px;
-  color: var(--text-3);
-  overflow-wrap: anywhere;
-}
 .drawer-group-first {
   margin-top: 0;
   padding-top: 0;
@@ -1249,14 +1233,8 @@ input[type="number"]::-webkit-outer-spin-button {
 .app-toast-err { background: var(--down); }
 
 /* ================================================================
-   ІНСТРУКЦІЯ, ЕКСПОРТ, ВХІД
+   ЕКСПОРТ, ВХІД
    ================================================================ */
-.info-body { padding-bottom: 8px; font-size: 15px; line-height: 1.6; }
-.info-intro { margin: 2px 0 6px; color: var(--text-2); }
-.info-body h3 { margin: 16px 0 6px; font-size: 15px; font-weight: 700; color: var(--text); }
-.info-body ul { margin: 0; padding-left: 18px; }
-.info-body li { margin: 6px 0; color: var(--text-2); }
-.info-body li b { color: var(--text); font-weight: 600; }
 .export-info { margin: 4px 0 8px; color: var(--text-2); font-size: 14px; line-height: 1.5; text-align: center; }
 
 /* Ціль рекорду — одне велике число */
@@ -1290,3 +1268,51 @@ input:focus-visible,
 select:focus-visible {
   outline: none;
 }
+
+/* ================================================================
+   НАЛАШТУВАННЯ — вкладка з меню: картки з рядками, як у меню
+   ================================================================ */
+.set-card { padding: 4px; }
+.set-card .drawer-row { border-radius: 0; }
+.set-card .drawer-row:disabled { opacity: 0.6; cursor: default; }
+/* роздільник над кожним видимим рядком, крім першого в картці */
+.set-card .drawer-row:not([hidden]) ~ .drawer-row,
+.set-who ~ .drawer-row { border-top: 1px solid var(--line); }
+/* довгі назви на вузькому екрані переносяться, а не вилазять за картку */
+.set-card .drawer-row-title { white-space: normal; }
+.set-danger,
+.set-danger .drawer-ico { color: var(--down); }
+
+.set-who { display: flex; align-items: center; gap: 14px; padding: 12px 12px 14px; }
+.set-avatar {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+.set-who-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.set-role { font-size: 17px; font-weight: 700; }
+.set-email { font-size: 13px; color: var(--text-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-note { font-size: 13px; line-height: 1.4; color: var(--text-2); overflow-wrap: anywhere; }
+.set-note[hidden] { display: none; }
+
+.set-theme { padding: 14px 16px 16px; }
+.set-label { margin-bottom: 10px; font-size: 15px; font-weight: 600; }
+
+details.set-more { padding: 0; }
+details.set-more > summary { padding: 15px 16px; }
+.set-more-body { padding: 0 16px 14px; font-size: 14px; line-height: 1.5; color: var(--text-2); }
+.set-more-body p { margin: 0 0 10px; }
+.set-more-body p:last-child { margin-bottom: 0; }
+.set-more-body b { color: var(--text); font-weight: 600; }
+
+#tab-settings .login-card { margin-top: -4px; }
+
+/* Інструкція встановлення, коли браузер не дає кнопку сам */
+.install-steps { margin: 0; padding-left: 22px; font-size: 15px; line-height: 1.5; }
+.install-steps li + li { margin-top: 8px; }
+.install-steps + .hint { margin-top: 14px; }

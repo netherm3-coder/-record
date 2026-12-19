@@ -1,6 +1,7 @@
 import { firebaseConfig } from "./firebase-config.js";
 // Через простір імен: старий firebase-config.js без ADMIN_UID не ламає застосунок
 import * as _cfg from "./firebase-config.js";
+import { getThemeMode, setThemeMode } from "./theme.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js";
 import {
   getFirestore,
@@ -53,6 +54,8 @@ window.openTab = (tabId) => {
 
   window.scrollTo(0, 0);
 
+  if (tabId === "tab-settings") _showAppVersion();
+
   // Досягнення рахуються з усієї історії — вантажимо її при відкритті вкладки
   if (tabId === "tab-achievements" && window.renderAchievementsTab) {
     listenToAllWorkouts();
@@ -99,28 +102,9 @@ const colRef = collection(db, "workouts");
 let isAdmin = false; // Глобальна змінна для перевірки власника
 
 // === ТЕМА ===
-// Ключ «workoutTheme» спільний із Фундаментом: тема однакова на всіх сторінках
-const themeBtn = document.getElementById("themeToggle");
-const THEME_ICON = {
-  sun: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4"/></svg>',
-  moon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.6A8 8 0 1 1 9.4 4a6.4 6.4 0 0 0 10.6 10.6z"/></svg>',
-};
-function applyTheme(theme) {
-  document.documentElement.setAttribute("data-theme", theme);
-  const dark = theme !== "light";
-  if (themeBtn) {
-    themeBtn.innerHTML = dark ? THEME_ICON.sun : THEME_ICON.moon;
-    themeBtn.setAttribute("aria-label", dark ? "Світла тема" : "Темна тема");
-  }
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#000000" : "#ffffff");
-}
-applyTheme(localStorage.getItem("workoutTheme") === "light" ? "light" : "dark");
-
-themeBtn?.addEventListener("click", () => {
-  const next = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
-  localStorage.setItem("workoutTheme", next);
-  applyTheme(next);
-  // Кольори графіків беруться з теми при побудові — перебудовуємо
+// Спільна для всіх сторінок (theme.js): темна, світла або як у телефоні; вибір — у Налаштуваннях.
+// Кольори графіків беруться з теми при побудові — перебудовуємо, коли тема змінилась
+window.addEventListener("themechange", () => {
   if (weightChartInstance) {
     weightChartInstance.destroy();
     weightChartInstance = null;
@@ -161,51 +145,127 @@ function flashStatus(text, kind = "ok", ms = 3000) {
 window.addEventListener("online", setStatusIdle);
 window.addEventListener("offline", setStatusIdle);
 
-// === ЛОГІКА ВІКНА "ФУНКЦІОНАЛ" ===
-const infoBtn = document.getElementById("infoBtn");
-const infoModal = document.getElementById("infoModal");
-
-// Закриття — хрестик і тап поза панеллю (загальна логіка нижніх панелей)
-if (infoBtn && infoModal) {
-  infoBtn.addEventListener("click", () => window.openSheet?.("infoModal"));
-}
 document.getElementById("workoutDate").valueAsDate = new Date();
 
 // === СИСТЕМА АВТОРИЗАЦІЇ ===
 
-// Кнопка "Увійти як адмін" у бургер-меню
+// === НАЛАШТУВАННЯ: вхід, тема, рекорди на Головній, експорт, оновлення ===
 {
   const loginSection = document.getElementById("loginSection");
-  const adminLoginBtn = document.getElementById("adminLoginBtn");
-  if (adminLoginBtn && loginSection) {
-    adminLoginBtn.addEventListener("click", async () => {
-      // Закриваємо меню
-      document.getElementById("sideMenu")?.classList.remove("open");
-      document.getElementById("menuOverlay")?.classList.remove("active");
-      document.getElementById("menuTrigger")?.classList.remove("active");
-      document.body.style.overflow = "";
-      // Збережений у браузері вхід — одним дотиком, без введення пароля
-      if (await _loginWithSavedCredential("optional")) return;
-      // Показуємо форму
-      loginSection.style.display = "block";
-      setTimeout(() => {
-        loginSection.scrollIntoView({ behavior: "smooth", block: "center" });
-        document.getElementById("loginEmail")?.focus();
-      }, 100);
-    });
-  }
+  document.getElementById("setLoginRow")?.addEventListener("click", async () => {
+    // Збережений у браузері вхід — одним дотиком, без введення пароля
+    if (await _loginWithSavedCredential("optional")) return;
+    loginSection.style.display = "block";
+    setTimeout(() => {
+      loginSection.scrollIntoView({ behavior: "smooth", block: "center" });
+      document.getElementById("loginEmail")?.focus();
+    }, 100);
+  });
 
-  // Кнопка експорту
-  const exportBtn = document.getElementById("exportRecordsBtn");
-  if (exportBtn) {
-    exportBtn.addEventListener("click", () => {
-      document.getElementById("sideMenu")?.classList.remove("open");
-      document.getElementById("menuOverlay")?.classList.remove("active");
-      document.getElementById("menuTrigger")?.classList.remove("active");
-      document.body.style.overflow = "";
-      if (window.showExportModal) window.showExportModal();
+  // Тема: темна, світла або як у телефоні — для всіх сторінок
+  const themeSeg = document.getElementById("setTheme");
+  const syncThemeSeg = () => {
+    const mode = getThemeMode();
+    themeSeg?.querySelectorAll("[data-theme-mode]").forEach((b) => {
+      const on = b.dataset.themeMode === mode;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-checked", on ? "true" : "false");
     });
+  };
+  themeSeg?.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-theme-mode]");
+    if (!b) return;
+    setThemeMode(b.dataset.themeMode);
+    syncThemeSeg();
+  });
+  window.addEventListener("storage", (e) => { if (e.key === "workoutTheme") syncThemeSeg(); });
+  syncThemeSeg();
+
+  document.getElementById("setPedestalRow")?.addEventListener("click", () => window.openPedestalSettings?.());
+  document.getElementById("setExportRow")?.addEventListener("click", () => window.showExportModal?.());
+  document.getElementById("setUpdateRow")?.addEventListener("click", _updateApp);
+}
+
+// Хто увійшов — у картці «Акаунт» Налаштувань. UID іншого акаунта — щоб одразу побачити,
+// якщо в firebase-config.js вписано не той; помічнику — що йому відкрито.
+function _renderAccount(user, owner, helper) {
+  const role = document.getElementById("setRole");
+  if (!role) return;
+  const email = document.getElementById("setEmail");
+  const note = document.getElementById("setNote");
+  role.textContent = !user ? "Гість" : owner ? "Власник" : helper ? "Помічник" : "Інший акаунт";
+  email.textContent = !user ? "Лише перегляд" : user.email || "Без email";
+  note.hidden = !user || owner;
+  if (user && helper) note.textContent = "Відкриті лише Банки, решта — перегляд";
+  else if (user && !owner) note.innerHTML = 'Лише перегляд. UID: <span class="selectable" id="setUid"></span>';
+  const uidEl = document.getElementById("setUid");
+  if (uidEl) uidEl.textContent = user && !owner && !helper ? user.uid : "";
+  document.getElementById("setLoginRow").hidden = !!user;
+  document.getElementById("setLogoutRow").hidden = !user;
+  if (user) document.getElementById("loginSection").style.display = "none";
+  const ped = document.getElementById("setPedestalRow");
+  if (ped) ped.hidden = !owner;
+}
+
+// Версія — назва кешу в sw.js (records-room-vN), її підвищують з кожним оновленням сайту
+async function _appVersionName() {
+  try {
+    const sw = navigator.serviceWorker && navigator.serviceWorker.controller;
+    if (sw) {
+      const name = await new Promise((resolve) => {
+        const ch = new MessageChannel();
+        const t = setTimeout(() => resolve(""), 1200);
+        ch.port1.onmessage = (e) => { clearTimeout(t); resolve(String(e.data || "")); };
+        sw.postMessage({ type: "VERSION" }, [ch.port2]);
+      });
+      if (name) return name;
+    }
+    if (window.caches) {
+      const keys = await caches.keys();
+      return keys.find((k) => /^records-room-v\d+$/.test(k)) || "";
+    }
+  } catch (e) { /* noop */ }
+  return "";
+}
+async function _showAppVersion() {
+  const el = document.getElementById("setVersion");
+  if (!el || document.getElementById("setUpdateRow")?.disabled) return;
+  const m = /v(\d+)$/.exec(await _appVersionName());
+  el.textContent = m ? "Версія " + m[1] : "Версія невідома";
+}
+
+// «Оновити додаток»: свіжі копії сторінок, скриптів і стилів повз кеш браузера,
+// чистий кеш офлайн-режиму, перезавантаження. Кеш GitHub Pages (до 10 хв після заливки) не обійти.
+async function _updateApp() {
+  const row = document.getElementById("setUpdateRow");
+  const el = document.getElementById("setVersion");
+  if (!row || row.disabled) return;
+  if (navigator.onLine === false) {
+    showToast("Немає мережі — оновити не вийде", "err");
+    return;
   }
+  row.disabled = true;
+  if (el) el.textContent = "Оновлення…";
+  try {
+    const reg = navigator.serviceWorker ? await navigator.serviceWorker.getRegistration() : null;
+    if (reg) await reg.update().catch(() => {});
+    if (window.caches) {
+      const keys = await caches.keys();
+      const urls = new Set([location.href.split("#")[0]]);
+      for (const k of keys) {
+        const cache = await caches.open(k);
+        for (const req of await cache.keys()) {
+          const u = new URL(req.url);
+          if (u.origin === location.origin && (/\.(html|js|css|json)$/.test(u.pathname) || u.pathname.endsWith("/"))) urls.add(u.href);
+        }
+      }
+      await Promise.all([...urls].map((u) => fetch(u, { cache: "reload" }).catch(() => null)));
+      await Promise.all(keys.map((k) => caches.delete(k)));
+    }
+  } catch (e) {
+    console.warn("Оновлення:", e);
+  }
+  location.reload();
 }
 
 // Власник — акаунт з ADMIN_UID (firebase-config.js). Порожній ADMIN_UID — як раніше:
@@ -233,19 +293,7 @@ onAuthStateChanged(auth, (user) => {
   // Сесія зникла, а на цьому телефоні входив адмін — входимо зі збереженого в браузері
   if (!user) _trySilentLogin();
 
-  // Увійшов не власник: лише перегляд, але вийти з акаунта можна.
-  // UID у меню — щоб одразу побачити, якщо в firebase-config.js вписано не той.
-  // Помічнику — що йому відкрито, без UID.
-  const notOwnerNote = document.getElementById("notOwnerNote");
-  if (notOwnerNote) {
-    notOwnerNote.hidden = !user || owner;
-    const textEl = document.getElementById("notOwnerText");
-    if (textEl) textEl.textContent = cansEditor ? "Цьому акаунту відкриті лише Банки, решта — перегляд." : "Цей акаунт не власника — лише перегляд.";
-    const uidRow = document.getElementById("notOwnerUidRow");
-    if (uidRow) uidRow.hidden = cansEditor;
-    const uidEl = document.getElementById("notOwnerUid");
-    if (uidEl) uidEl.textContent = user && !owner && !cansEditor ? user.uid : "";
-  }
+  _renderAccount(user, owner, cansEditor);
 
   if (owner) {
     isAdmin = true;
@@ -257,8 +305,6 @@ onAuthStateChanged(auth, (user) => {
       }
     } catch (e) { /* noop */ }
     document.getElementById("adminPanel").style.display = "block";
-    document.getElementById("logoutBtn").style.display = "flex";
-    document.getElementById("loginSection").style.display = "none";
     if (weightPanel) weightPanel.style.display = "block";
     if (drawerPhotos) drawerPhotos.style.display = "flex";
     window.setAddAvailable?.(true);
@@ -266,8 +312,6 @@ onAuthStateChanged(auth, (user) => {
   if (adminSecretBtn) adminSecretBtn.style.display = "flex";
   const adminVisitorsBtn = document.getElementById("adminVisitorsBtn");
   if (adminVisitorsBtn) adminVisitorsBtn.style.display = "flex";
-  const adminLoginBtnHide = document.getElementById("adminLoginBtn");
-  if (adminLoginBtnHide) adminLoginBtnHide.style.display = "none";
   const shootingBtnShow = document.getElementById("shootingBtn");
   if (shootingBtnShow) shootingBtnShow.style.display = "flex";
   const cansBtnShow = document.getElementById("cansBtn");
@@ -278,16 +322,11 @@ onAuthStateChanged(auth, (user) => {
     isAdmin = false;
     localStorage.removeItem("isAdmin"); // старий прапор Архіву — прибираємо
     document.getElementById("adminPanel").style.display = "none";
-    // Чужий акаунт може вийти; гість — увійти
-    document.getElementById("logoutBtn").style.display = user ? "flex" : "none";
-    if (user) document.getElementById("loginSection").style.display = "none";
     if (weightPanel) weightPanel.style.display = "none";
 
   if (adminSecretBtn) adminSecretBtn.style.display = "none";
   const adminVisitorsBtnHide = document.getElementById("adminVisitorsBtn");
   if (adminVisitorsBtnHide) adminVisitorsBtnHide.style.display = "none";
-  const adminLoginBtnShow = document.getElementById("adminLoginBtn");
-  if (adminLoginBtnShow) adminLoginBtnShow.style.display = user ? "none" : "flex";
   const shootingBtnHide = document.getElementById("shootingBtn");
   if (shootingBtnHide) shootingBtnHide.style.display = "none";
   const cansBtnHide = document.getElementById("cansBtn");
@@ -415,8 +454,8 @@ try {
   localStorage.removeItem("adminEmail");
 } catch (e) { /* noop */ }
 
-// === Кнопка Вийти ===
-const logoutBtn = document.getElementById("logoutBtn");
+// === Вийти (Налаштування → Акаунт) ===
+const logoutBtn = document.getElementById("setLogoutRow");
 if (logoutBtn) {
   logoutBtn.addEventListener("click", async () => {
     try {
@@ -1404,12 +1443,8 @@ function _pedestalCardsInit(container) {
     if (goalBtn) window.setGoal(goalBtn.dataset.goalEx);
   });
 
-  // ⚙ у заголовку → панель «які рекорди показувати»
-  document.getElementById("pedestalSettingsBtn")?.addEventListener("click", () => {
-    if (!isAdmin) return;
-    _renderPedestalToggles();
-    window.openSheet?.("pedestalSheet");
-  });
+  // ⚙ у заголовку → панель «які рекорди показувати» (те саме — рядок у Налаштуваннях)
+  document.getElementById("pedestalSettingsBtn")?.addEventListener("click", () => window.openPedestalSettings());
 
   document.getElementById("pedestalSheetList")?.addEventListener("change", (e) => {
     const sw = e.target.closest("input[data-ex]");
@@ -1434,6 +1469,23 @@ function _pedestalExercises() {
   return Object.keys(pedestalData || {}).filter(
     (ex) => ex !== EX.SHUTTLE && pedestalData[ex] && typeof pedestalData[ex] === "object",
   );
+}
+
+window.openPedestalSettings = () => {
+  if (!isAdmin) return;
+  _renderPedestalToggles();
+  window.openSheet?.("pedestalSheet");
+};
+
+// Налаштування → «Рекорди на Головній»: скільки показано
+function _updatePedestalRowSub() {
+  const sub = document.getElementById("setPedestalSub");
+  if (!sub) return;
+  if (!_pedestalLoaded) { sub.textContent = ""; return; }
+  const exercises = _pedestalExercises();
+  const hiddenSet = _pedestalHidden || new Set(_localPedestalHidden());
+  const shown = exercises.filter((ex) => !hiddenSet.has(ex)).length;
+  sub.textContent = exercises.length ? "Показано " + shown + " з " + exercises.length : "Рекордів ще немає";
 }
 
 function _renderPedestalToggles() {
@@ -1469,6 +1521,7 @@ function renderPedestal() {
 
   const exercises = _pedestalExercises();
   const hiddenSet = _pedestalHidden || new Set(_localPedestalHidden());
+  _updatePedestalRowSub();
 
   // Відкрита панель налаштувань — оновлюємо й її
   if (!document.getElementById("pedestalSheet")?.hidden) _renderPedestalToggles();
@@ -3210,48 +3263,58 @@ window.addEventListener("beforeinstallprompt", (e) => {
 window.addEventListener("appinstalled", () => {
   console.log("[PWA] Installed");
   _deferredInstall = null;
-  const btn = document.getElementById("installPwaBtn");
-  if (btn) btn.style.display = "none";
+  const row = document.getElementById("setInstallRow");
+  if (row) row.hidden = true;
 });
 
-document.addEventListener("DOMContentLoaded", () => {
-  const btn = document.getElementById("installPwaBtn");
-  if (!btn) return;
+// Браузер не дає кнопку встановлення сам — інструкція в нижній панелі
+const INSTALL_STEPS = {
+  ios: ["Натисни «Поділитися» внизу екрана.", "Вибери «На екран „Додому“».", "Підтверди «Додати»."],
+  android: ["Відкрий меню браузера — три крапки вгорі праворуч.", "Вибери «Встановити додаток» або «Додати на головний екран».", "Підтверди встановлення."],
+  other: ["Відкрий меню браузера.", "Вибери «Встановити додаток» або «Додати на головний екран»."],
+};
+function _showInstallHelp() {
+  const ua = navigator.userAgent;
+  const kind = /iPhone|iPad|iPod/.test(ua) ? "ios" : /Android/.test(ua) ? "android" : "other";
+  const list = document.getElementById("installSteps");
+  if (list) {
+    list.innerHTML = "";
+    INSTALL_STEPS[kind].forEach((t) => {
+      const li = document.createElement("li");
+      li.textContent = t;
+      list.appendChild(li);
+    });
+  }
+  const hint = document.getElementById("installHint");
+  if (hint) {
+    hint.hidden = kind !== "android";
+    hint.textContent = "Немає такого пункту — онови сторінку й спробуй ще раз за кілька секунд.";
+  }
+  window.openSheet?.("installSheet");
+}
 
-  // Якщо запущено як встановлений додаток — кнопку не показуємо
+document.addEventListener("DOMContentLoaded", () => {
+  const row = document.getElementById("setInstallRow");
+  if (!row) return;
+
+  // Запущено як встановлений додаток — рядок не потрібен
   if (_isStandalone()) {
-    btn.style.display = "none";
+    row.hidden = true;
     return;
   }
 
-  btn.addEventListener("click", async () => {
-    // Закриваємо меню
-    document.getElementById("sideMenu")?.classList.remove("open");
-    document.getElementById("menuOverlay")?.classList.remove("active");
-    document.getElementById("menuTrigger")?.classList.remove("active");
-    document.body.style.overflow = "";
-
-    if (_deferredInstall) {
-      // Нативний промпт від Chrome/Edge/Brave
-      _deferredInstall.prompt();
-      const { outcome } = await _deferredInstall.userChoice;
-      console.log("[PWA] User choice:", outcome);
-      if (outcome === "accepted") {
-        _deferredInstall = null;
-        btn.style.display = "none";
-      }
-    } else {
-      // Браузер не дає програмний промпт — показуємо інструкцію
-      const ua = navigator.userAgent;
-      let msg = "";
-      if (/iPhone|iPad|iPod/.test(ua)) {
-        msg = "На iPhone (Safari):\n\n1. Натисни кнопку «Поділитись» внизу екрану ⬆️\n2. Вибери «На екран Домівки»\n3. Підтверди «Додати»";
-      } else if (/Android/.test(ua)) {
-        msg = "На Android:\n\n1. Натисни ⋮ (три крапки) у меню браузера зверху справа\n2. Вибери «Встановити додаток» або «Додати на головний екран»\n3. Підтверди «Встановити»\n\nЯкщо такої опції немає — оновіть сторінку і спробуйте знову через 5 секунд.";
-      } else {
-        msg = "Натисни на меню браузера (⋮ або ☰) → «Встановити додаток» або «Додати на головний екран»";
-      }
-      alert(msg);
+  row.addEventListener("click", async () => {
+    if (!_deferredInstall) {
+      _showInstallHelp();
+      return;
+    }
+    // Нативне вікно встановлення Chrome / Edge / Brave
+    _deferredInstall.prompt();
+    const { outcome } = await _deferredInstall.userChoice;
+    console.log("[PWA] User choice:", outcome);
+    if (outcome === "accepted") {
+      _deferredInstall = null;
+      row.hidden = true;
     }
   });
 });
