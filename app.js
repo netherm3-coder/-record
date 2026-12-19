@@ -182,6 +182,20 @@ document.getElementById("workoutDate").valueAsDate = new Date();
   syncThemeSeg();
 
   document.getElementById("setPedestalRow")?.addEventListener("click", () => window.openPedestalSettings?.());
+
+  // Дати відліку: прозоре поле дати лежить на всьому рядку — на телефоні вибір дати відкривається сам,
+  // з мишею — відкриваємо явно. Зберігаємо одразу після вибору.
+  ["setTrainingSince", "setSoberAlcohol", "setSoberSmoking"].forEach((id) => {
+    const input = document.getElementById(id);
+    if (!input) return;
+    input.addEventListener("click", () => {
+      if (window.matchMedia && window.matchMedia("(pointer: fine)").matches) {
+        try { input.showPicker(); } catch (e) { /* уже відкрито або браузер не вміє */ }
+      }
+    });
+    input.addEventListener("change", () => _saveProfileDate(input));
+  });
+  document.getElementById("setSoberPublic")?.addEventListener("change", (e) => _saveSoberPublic(e.target.checked));
   document.getElementById("setExportRow")?.addEventListener("click", () => window.showExportModal?.());
   document.getElementById("setUpdateRow")?.addEventListener("click", _updateApp);
 }
@@ -203,6 +217,8 @@ function _renderAccount(user, owner, helper) {
   document.getElementById("setLoginRow").hidden = !!user;
   document.getElementById("setLogoutRow").hidden = !user;
   if (user) document.getElementById("loginSection").style.display = "none";
+  const home = document.getElementById("setHomeCard");
+  if (home) home.hidden = !owner;
   const ped = document.getElementById("setPedestalRow");
   if (ped) ped.hidden = !owner;
 }
@@ -356,6 +372,9 @@ onAuthStateChanged(auth, (user) => {
   if (window.listenToPhotos) window.listenToPhotos();
   if (window.renderPhotos) window.renderPhotos();
   if (typeof renderBodyMap === "function") renderBodyMap();
+  // Дати відліку: власнику — ще й приватні (тверезість, навіть схована від гостей)
+  _listenProfilePrivate(owner);
+  _onProfileChange();
 });
 {
   const adminSecretBtnEl = document.getElementById("adminSecretBtn");
@@ -3318,9 +3337,9 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   });
 });
-function calculateSobriety() {
-  const alcoholStart = new Date(2023, 7, 24); // 24.08.2023 (місяці починаються з 0, тому 7 = серпень)
-  const smokingStart = new Date(2024, 7, 24); // 24.08.2024
+function calculateSobriety(sober) {
+  const alcoholStart = _dayToDate(sober.alcohol);
+  const smokingStart = _dayToDate(sober.smoking);
 
   function getDiff(startDate) {
     const now = new Date();
@@ -3376,8 +3395,204 @@ function calculateSobriety() {
   document.getElementById("soberSmokingDays").innerText = days(smk.total);
 }
 
-calculateExperience();
-calculateSobriety();
+// === ДАТИ ВІДЛІКУ: «Тренуюсь з», «Без алкоголю з», «Без куріння з» ===
+// Бачать усі: stats/profile { trainingSince, sober: { alcohol, smoking } | null — «Чистий» сховано від гостей }.
+// Лише власнику: private_settings/profile { soberAlcohol, soberSmoking, soberPublic } — дати тверезості
+// живуть тут, а в загальнодоступний документ копіюються, лише поки «Чистий» відкритий гостям.
+// Документів ще немає — дати, що раніше були вписані в код.
+const PROFILE_DEFAULTS = { trainingSince: "2023-01-21", soberAlcohol: "2023-08-24", soberSmoking: "2024-08-24" };
+let _profilePub = null;
+let _profilePubLoaded = false;
+let _profilePriv = null;
+let _profilePrivUnsub = null;
+
+function _validDay(v) {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
+  const [y, m, d] = v.split("-").map(Number);
+  const dt = new Date(y, m - 1, d);
+  return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d && y >= 1950 ? v : null;
+}
+function _dayToDate(v) {
+  const [y, m, d] = String(v).split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+function _dayLabel(v) {
+  const [y, m, d] = String(v).split("-");
+  return d + "." + m + "." + y;
+}
+function _todayDay() {
+  const n = new Date();
+  return n.getFullYear() + "-" + String(n.getMonth() + 1).padStart(2, "0") + "-" + String(n.getDate()).padStart(2, "0");
+}
+
+// Що показувати: власнику — усе (тверезість з приватного документа), гостям — лише загальнодоступне
+function _profile() {
+  const pub = _profilePub || {};
+  const priv = (isAdmin && _profilePriv) || {};
+  const pubSober = pub.sober && typeof pub.sober === "object" ? pub.sober : null;
+  const soberPublic = isAdmin && typeof priv.soberPublic === "boolean" ? priv.soberPublic : pub.sober !== null;
+  const sober = isAdmin || pub.sober !== null
+    ? {
+        alcohol: _validDay(priv.soberAlcohol) || _validDay(pubSober && pubSober.alcohol) || PROFILE_DEFAULTS.soberAlcohol,
+        smoking: _validDay(priv.soberSmoking) || _validDay(pubSober && pubSober.smoking) || PROFILE_DEFAULTS.soberSmoking,
+      }
+    : null;
+  return { trainingSince: _validDay(pub.trainingSince) || PROFILE_DEFAULTS.trainingSince, sober, soberPublic };
+}
+
+// Поки дати не прийшли з бази — «…» і без «Чистий»: інакше на мить блиснули б старі дати
+// або розділ, схований від гостей
+function _renderCounters() {
+  const p = _profile();
+  const ready = _profilePubLoaded;
+  if (ready) calculateExperience(p.trainingSince);
+  const show = ready && !!p.sober;
+  const head = document.getElementById("soberHead");
+  const card = document.getElementById("soberCard");
+  if (head) head.hidden = !show;
+  if (card) card.hidden = !show;
+  const note = document.getElementById("soberNote");
+  if (note) note.hidden = !(show && isAdmin && !p.soberPublic);
+  if (show) calculateSobriety(p.sober);
+}
+
+// Налаштування → Головна (лише власнику)
+function _renderHomeSettings() {
+  const card = document.getElementById("setHomeCard");
+  if (!card || card.hidden) return;
+  const p = _profile();
+  const today = _todayDay();
+  const put = (id, v) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.min = "1950-01-01";
+    el.max = today;
+    if (document.activeElement !== el) el.value = v || "";
+    _showDateVal(el);
+  };
+  put("setTrainingSince", p.trainingSince);
+  put("setSoberAlcohol", p.sober && p.sober.alcohol);
+  put("setSoberSmoking", p.sober && p.sober.smoking);
+  const sw = document.getElementById("setSoberPublic");
+  if (sw) sw.checked = p.soberPublic;
+  const sub = document.getElementById("setSoberSub");
+  if (sub) sub.textContent = p.soberPublic ? "Бачать усі" : "Бачиш лише ти";
+}
+
+function _onProfileChange() {
+  _renderCounters();
+  _renderHomeSettings();
+  // Досягнення тверезості рахуються від тієї ж дати; сховано від гостей — і їх гостям не видно
+  const p = _profile();
+  window.__soberSince = p.sober ? p.sober.alcohol : null;
+  window.__soberHidden = !p.sober;
+  if (window.renderAchievementsTab && document.getElementById("tab-achievements")?.classList.contains("active")) {
+    window.renderAchievementsTab();
+  }
+}
+
+onSnapshot(
+  doc(db, "stats", "profile"),
+  (snap) => {
+    _profilePub = snap.exists() ? snap.data() || {} : null;
+    _profilePubLoaded = true;
+    _onProfileChange();
+  },
+  (err) => {
+    console.warn("Дати відліку:", err);
+    _profilePubLoaded = true;
+    _onProfileChange();
+  },
+);
+// Без мережі й без кешу документ може не прийти — тоді за 2,5 с показуємо те, що є
+setTimeout(() => {
+  if (!_profilePubLoaded) {
+    _profilePubLoaded = true;
+    _onProfileChange();
+  }
+}, 2500);
+_renderCounters();
+
+function _listenProfilePrivate(on) {
+  if (on && !_profilePrivUnsub) {
+    _profilePrivUnsub = onSnapshot(
+      doc(db, "private_settings", "profile"),
+      (snap) => {
+        _profilePriv = snap.exists() ? snap.data() || {} : null;
+        _onProfileChange();
+      },
+      (err) => console.warn("Дати тверезості (лише власнику):", err),
+    );
+  } else if (!on && _profilePrivUnsub) {
+    _profilePrivUnsub();
+    _profilePrivUnsub = null;
+    _profilePriv = null;
+  }
+}
+
+async function _saveProfileBatch(batch) {
+  try {
+    const res = await _commitFast(batch);
+    showToast(res === "slow" ? "Збережено на телефоні — дійде, щойно з'явиться мережа" : "Збережено");
+  } catch (e) {
+    console.warn("Дати відліку:", e);
+    showToast(e && e.code === "permission-denied" ? "Немає доступу — онови правила Firestore" : "Не вдалося зберегти: " + (e.code || e.message), "err");
+    _renderHomeSettings();
+  }
+}
+
+// Видиме значення рядка дати — «дд.мм.рррр» незалежно від мови браузера
+function _showDateVal(input) {
+  const out = document.getElementById(input.id + "Val");
+  if (out) out.textContent = _validDay(input.value) ? _dayLabel(input.value) : "—";
+}
+
+// Поле назад до збереженого значення (навіть якщо воно ще у фокусі)
+function _revertProfileInput(input) {
+  const p = _profile();
+  const field = input.dataset.field;
+  input.value = field === "trainingSince" ? p.trainingSince : p.sober ? p.sober[field === "soberAlcohol" ? "alcohol" : "smoking"] : "";
+  _showDateVal(input);
+}
+
+async function _saveProfileDate(input) {
+  if (!isAdmin) return;
+  const v = _validDay(input.value);
+  if (!v) {
+    showToast("Вибери дату", "err");
+    _revertProfileInput(input);
+    return;
+  }
+  if (v > _todayDay()) {
+    showToast("Дата не може бути в майбутньому", "err");
+    _revertProfileInput(input);
+    return;
+  }
+  _showDateVal(input);
+  const p = _profile();
+  const now = Date.now();
+  const batch = writeBatch(db);
+  if (input.dataset.field === "trainingSince") {
+    batch.set(doc(db, "stats", "profile"), { trainingSince: v, updatedAt: now }, { merge: true });
+  } else {
+    const sober = Object.assign({}, p.sober, input.dataset.field === "soberAlcohol" ? { alcohol: v } : { smoking: v });
+    batch.set(doc(db, "private_settings", "profile"),
+      { soberAlcohol: sober.alcohol, soberSmoking: sober.smoking, soberPublic: p.soberPublic, updatedAt: now }, { merge: true });
+    if (p.soberPublic) batch.set(doc(db, "stats", "profile"), { sober, updatedAt: now }, { merge: true });
+  }
+  await _saveProfileBatch(batch);
+}
+
+async function _saveSoberPublic(on) {
+  if (!isAdmin) return;
+  const p = _profile();
+  const now = Date.now();
+  const batch = writeBatch(db);
+  batch.set(doc(db, "private_settings", "profile"),
+    { soberAlcohol: p.sober.alcohol, soberSmoking: p.sober.smoking, soberPublic: on, updatedAt: now }, { merge: true });
+  batch.set(doc(db, "stats", "profile"), { sober: on ? p.sober : null, updatedAt: now }, { merge: true });
+  await _saveProfileBatch(batch);
+}
 
 // === СИСТЕМА ВІДСТЕЖЕННЯ ВАГИ (ВКЛАДКА 3) ===
 const weightColRef = collection(db, "weight");
@@ -4097,9 +4312,9 @@ function updateWeightChart() {
   });
 }
 
-function calculateExperience() {
-  // Дата початку: 21.01.2023
-  const startDate = new Date(2023, 0, 21);
+function calculateExperience(startDay) {
+  // Дата початку — з Налаштувань (stats/profile), інакше та, що була в коді
+  const startDate = _dayToDate(startDay);
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
 
@@ -4143,7 +4358,7 @@ function calculateExperience() {
 
   if (expDetailedEl && expTotalEl) {
     expDetailedEl.innerText = `${diffDays.toLocaleString("uk-UA")} ${getWordForm(diffDays, "день", "дні", "днів")}`;
-    expTotalEl.innerText = `${detailedText.trim()} · з 21.01.2023`;
+    expTotalEl.innerText = `${detailedText.trim()} · з ${_dayLabel(startDay)}`;
   }
 }
 // ==========================================

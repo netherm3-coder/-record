@@ -572,16 +572,24 @@ const CATEGORIES = {
   progress: "Прогресія",
 };
 
+// Дата «Без алкоголю з» — з Налаштувань (app.js кладе її в window.__soberSince), інакше та, що була в коді
 function getSobrietyDays() {
-  const start = new Date(2023, 7, 24); // 24.08.2023 з app.js
-  return Math.floor((Date.now() - start.getTime()) / 86400000);
+  const v = typeof window.__soberSince === "string" && /^\d{4}-\d{2}-\d{2}$/.test(window.__soberSince) ? window.__soberSince : "2023-08-24";
+  const [y, m, d] = v.split("-").map(Number);
+  return Math.max(0, Math.floor((Date.now() - new Date(y, m - 1, d).getTime()) / 86400000));
 }
 
 // Архів, стрільба й банки — приватні дані: гість їх не бачить узагалі
 // (раніше бачив заблокованими, а архівні — ще й з описами).
 const PRIVATE_CATEGORIES = ["archive", "shooting", "cans"];
+// «Чистий» сховано від гостей (Налаштування) — тверезість теж приватна
+function _privateCategories() {
+  return window.__soberHidden ? PRIVATE_CATEGORIES.concat("sober") : PRIVATE_CATEGORIES;
+}
 function _visibleMilestones() {
-  return window.__isAdmin ? MILESTONES : MILESTONES.filter((m) => !PRIVATE_CATEGORIES.includes(m.category));
+  if (window.__isAdmin) return MILESTONES;
+  const hidden = _privateCategories();
+  return MILESTONES.filter((m) => !hidden.includes(m.category));
 }
 
 window.computeAchievements = (workouts) => {
@@ -688,7 +696,7 @@ window.renderAchievementsTab = () => {
   const totalReward = achievements.filter((a) => a.isUnlocked).reduce((s, a) => s + a.reward, 0);
   const maxReward = achievements.reduce((s, a) => s + a.reward, 0);
 
-  const cats = Object.keys(CATEGORIES).filter((k) => window.__isAdmin || !PRIVATE_CATEGORIES.includes(k));
+  const cats = Object.keys(CATEGORIES).filter((k) => window.__isAdmin || !_privateCategories().includes(k));
   let filter = container.dataset.filter || "all";
   if (!cats.includes(filter)) filter = "all";
   const list = filter === "all" ? achievements : achievements.filter((a) => a.category === filter);

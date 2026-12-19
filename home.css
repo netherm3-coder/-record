@@ -1316,3 +1316,27 @@ details.set-more > summary { padding: 15px 16px; }
 .install-steps { margin: 0; padding-left: 22px; font-size: 15px; line-height: 1.5; }
 .install-steps li + li { margin-top: 8px; }
 .install-steps + .hint { margin-top: 14px; }
+
+/* Налаштування → Головна: дати відліку, «Чистий» для гостей.
+   Рядки-<label>: загальне правило label вище (поля форм) тут не потрібне. */
+.set-card label.drawer-row { margin: 0; color: var(--text); font-weight: inherit; }
+/* Видно «дд.мм.рррр»; саме поле дати — прозоре на весь рядок: торкнувся — відкрився вибір дати.
+   Формат самого поля залежить від мови браузера, тому його не показуємо. */
+.set-date-row { position: relative; cursor: pointer; }
+.set-date-val { margin-left: auto; font-size: 15px; color: var(--text-2); }
+.set-date {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.set-date-row:focus-within { box-shadow: inset 0 0 0 2px var(--accent); }
+
+/* Позначка біля заголовка розділу на Головній («Бачиш лише ти») */
+.sec-note { font-size: 13px; color: var(--text-3); }
+.sec-note[hidden] { display: none; }

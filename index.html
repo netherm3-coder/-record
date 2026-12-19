@@ -172,11 +172,12 @@
         </div>
         <div id="globalStatsContainer" class="card fame-grid"></div>
 
-        <!-- Чистий -->
-        <div class="sec-head">
+        <!-- Чистий: дати відліку — у Налаштуваннях; власник може сховати від гостей -->
+        <div class="sec-head" id="soberHead">
           <h2 class="sec-title">Чистий</h2>
+          <span class="sec-note" id="soberNote" hidden>Бачиш лише ти</span>
         </div>
-        <div class="card fame-grid sober-grid">
+        <div class="card fame-grid sober-grid" id="soberCard">
           <div class="fame-cell">
             <div class="stat-label">Без алкоголю</div>
             <div class="fame-value tnum" id="soberAlcohol">…</div>
@@ -310,6 +311,32 @@
             <button type="button" role="radio" aria-checked="false" data-theme-mode="light">Світла</button>
             <button type="button" role="radio" aria-checked="false" data-theme-mode="system">Системна</button>
           </div>
+        </div>
+
+        <!-- Дати відліку на Головній і чи бачать гості «Чистий» (лише власнику) -->
+        <div class="card set-card" id="setHomeCard" hidden>
+          <label class="drawer-row set-date-row" for="setTrainingSince">
+            <span class="drawer-row-title">Тренуюсь з</span>
+            <span class="set-date-val tnum" id="setTrainingSinceVal"></span>
+            <input type="date" id="setTrainingSince" class="set-date" data-field="trainingSince" />
+          </label>
+          <label class="drawer-row set-date-row" for="setSoberAlcohol">
+            <span class="drawer-row-title">Без алкоголю з</span>
+            <span class="set-date-val tnum" id="setSoberAlcoholVal"></span>
+            <input type="date" id="setSoberAlcohol" class="set-date" data-field="soberAlcohol" />
+          </label>
+          <label class="drawer-row set-date-row" for="setSoberSmoking">
+            <span class="drawer-row-title">Без куріння з</span>
+            <span class="set-date-val tnum" id="setSoberSmokingVal"></span>
+            <input type="date" id="setSoberSmoking" class="set-date" data-field="soberSmoking" />
+          </label>
+          <label class="drawer-row" for="setSoberPublic">
+            <span class="drawer-row-text">
+              <span class="drawer-row-title">Показувати «Чистий» гостям</span>
+              <span class="drawer-row-sub" id="setSoberSub">Бачать усі</span>
+            </span>
+            <input type="checkbox" id="setSoberPublic" class="switch" role="switch" checked />
+          </label>
         </div>
 
         <div class="card set-card">
