@@ -452,15 +452,6 @@
           </svg>
         </a>
         <h1 class="main-title">Вибіркові</h1>
-        <button id="themeToggle" class="theme-btn" aria-label="Змінити тему">
-          <img
-            id="themeIcon"
-            src="../assets/icons/sun.svg"
-            class="theme-icon themed-icon"
-            alt=""
-            onerror="this.style.display = 'none'"
-          />
-        </button>
       </div>
 
       <div class="card el-hero">
@@ -513,25 +504,19 @@
     </div>
 
     <script>
-      /* тема — той самий ключ, що й у головному застосунку */
+      /* Тема — спільний ключ «workoutTheme»: dark | light | system (як у телефоні).
+         Вибір — у Налаштуваннях на головній; тут лише застосовується. */
       (function () {
-        var saved = localStorage.getItem("workoutTheme") || "dark";
-        document.documentElement.setAttribute("data-theme", saved);
-        var icon = document.getElementById("themeIcon");
-        if (icon)
-          icon.src =
-            "../assets/icons/" + (saved === "dark" ? "sun.svg" : "moon.svg");
-        document
-          .getElementById("themeToggle")
-          .addEventListener("click", function () {
-            var cur = document.documentElement.getAttribute("data-theme");
-            var next = cur === "dark" ? "light" : "dark";
-            document.documentElement.setAttribute("data-theme", next);
-            localStorage.setItem("workoutTheme", next);
-            if (icon)
-              icon.src =
-                "../assets/icons/" + (next === "dark" ? "sun.svg" : "moon.svg");
-          });
+        var mq = window.matchMedia ? window.matchMedia("(prefers-color-scheme: light)") : null;
+        function apply() {
+          var t = null;
+          try { t = localStorage.getItem("workoutTheme"); } catch (e) {}
+          var light = t === "light" || (t === "system" && mq && mq.matches);
+          document.documentElement.setAttribute("data-theme", light ? "light" : "dark");
+        }
+        apply();
+        if (mq && mq.addEventListener) mq.addEventListener("change", apply);
+        window.addEventListener("storage", function (e) { if (e.key === "workoutTheme") apply(); });
       })();
 
       var D = {
