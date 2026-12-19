@@ -12,7 +12,9 @@
     <script>
       // Тема — до першого малювання, щоб світла не блимала темною
       try {
-        if (localStorage.getItem("workoutTheme") === "light") {
+        // «system» — як у телефоні (та сама логіка, що в theme.js)
+        var t = localStorage.getItem("workoutTheme");
+        if (t === "light" || (t === "system" && window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches)) {
           document.documentElement.setAttribute("data-theme", "light");
           document.querySelector('meta[name="theme-color"]').setAttribute("content", "#ffffff");
         }
@@ -33,7 +35,6 @@
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
       </button>
       <h1 class="appbar-title">Фундамент</h1>
-      <button type="button" id="themeToggle" class="icon-btn" aria-label="Світла тема"></button>
     </header>
     <div id="status" class="status" role="status">Підключення…</div>
 

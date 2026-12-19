@@ -28,6 +28,7 @@ import {
 // Власник — акаунт з ADMIN_UID (firebase-config.js); інший акаунт проєкту бачить те саме, що гість.
 // Через простір імен: старий firebase-config.js без ADMIN_UID не ламає сторінку.
 import * as _cfgNs from "../firebase-config.js";
+import "../theme.js";
 const _ADMIN_UID = String(_cfgNs.ADMIN_UID || "");
 const _isOwner = (u) => !!u && (!_ADMIN_UID || u.uid === _ADMIN_UID);
 
@@ -85,8 +86,6 @@ function savePref(key, v) { try { localStorage.setItem(key, v); } catch (e) {} }
 // ================= ЗНАЧКИ =================
 const svg = (d) => '<svg viewBox="0 0 24 24" aria-hidden="true">' + d + "</svg>";
 const ICON = {
-  sun: svg('<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4"/>'),
-  moon: svg('<path d="M20 14.6A8 8 0 1 1 9.4 4a6.4 6.4 0 0 0 10.6 10.6z"/>'),
   pencil: svg('<path d="M4 20h4L18.5 9.5a2.8 2.8 0 0 0-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/>'),
   trash: svg('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'),
   clock: svg('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'),
@@ -301,22 +300,9 @@ async function commit(promise) {
 function scrollToEl(el) { el.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" }); }
 
 // ================= ТЕМА =================
-const themeBtn = $("themeToggle");
-function applyTheme(theme) {
-  document.documentElement.setAttribute("data-theme", theme);
-  const dark = theme !== "light";
-  themeBtn.innerHTML = dark ? ICON.sun : ICON.moon;
-  themeBtn.setAttribute("aria-label", dark ? "Світла тема" : "Темна тема");
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", dark ? "#000000" : "#ffffff");
-}
-applyTheme(loadPref("workoutTheme", "dark") === "light" ? "light" : "dark");
-themeBtn.addEventListener("click", () => {
-  const next = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
-  savePref("workoutTheme", next);
-  applyTheme(next);
-  renderCapChart(true);
-});
+// Спільна для всіх сторінок (../theme.js): темна, світла або як у телефоні; вибір — у Налаштуваннях
+// на головній. Кольори графіка капіталу беруться з теми — перебудовуємо, коли вона змінилась.
+window.addEventListener("themechange", () => renderCapChart(true));
 
 // ================= ДОСТУП =================
 // Фундамент бачить лише власник: гостям — заглушка, жодних запитів до бази.
