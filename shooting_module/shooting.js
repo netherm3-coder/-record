@@ -24,6 +24,7 @@ import {
 // Власник — акаунт з ADMIN_UID (firebase-config.js); інший акаунт проєкту бачить те саме, що гість.
 // Через простір імен: старий firebase-config.js без ADMIN_UID не ламає сторінку.
 import * as _cfgNs from "../firebase-config.js";
+import "../theme.js";
 const _ADMIN_UID = String(_cfgNs.ADMIN_UID || "");
 const _isOwner = (u) => !!u && (!_ADMIN_UID || u.uid === _ADMIN_UID);
 
@@ -48,26 +49,9 @@ try {
 const $ = (id) => document.getElementById(id);
 
 // ================================================================
-//  ТЕМА — ключ «workoutTheme» спільний з усіма сторінками
+//  ТЕМА — спільна для всіх сторінок (../theme.js): темна, світла або як у телефоні.
+//  Вибір — у Налаштуваннях на головній; тут лише застосовується.
 // ================================================================
-const themeBtn = $("themeToggle");
-const THEME_ICON = {
-  sun: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4L6 18M18 6l1.4-1.4"/></svg>',
-  moon: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.6A8 8 0 1 1 9.4 4a6.4 6.4 0 0 0 10.6 10.6z"/></svg>',
-};
-function _applyTheme(theme) {
-  const dark = theme !== "light";
-  document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
-  themeBtn.innerHTML = dark ? THEME_ICON.sun : THEME_ICON.moon;
-  themeBtn.setAttribute("aria-label", dark ? "Світла тема" : "Темна тема");
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#000000" : "#ffffff");
-}
-_applyTheme(localStorage.getItem("workoutTheme") === "light" ? "light" : "dark");
-themeBtn.addEventListener("click", () => {
-  const next = document.documentElement.getAttribute("data-theme") === "light" ? "dark" : "light";
-  localStorage.setItem("workoutTheme", next);
-  _applyTheme(next);
-});
 
 // ================================================================
 //  РЯДОК СТАНУ під шапкою
@@ -346,12 +330,10 @@ onAuthStateChanged(auth, (user) => {
     $("shFoot").hidden = true;
     $("sh404").hidden = false;
     _statusEl.hidden = true;
-    themeBtn.hidden = true;
     return;
   }
   $("sh404").hidden = true;
   _statusEl.hidden = false;
-  themeBtn.hidden = false;
   $("shContent").hidden = false;
   _syncFoot();
   if (_started) return;
