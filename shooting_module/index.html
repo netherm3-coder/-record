@@ -5,14 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="color-scheme" content="dark light" />
     <meta name="theme-color" content="#000000" />
-    <title>Стрільба</title>
+    <title>Фундамент</title>
     <link rel="icon" type="image/svg+xml" href="../assets/icon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="../assets/icon-192.png" />
     <link rel="apple-touch-icon" sizes="1024x1024" href="../assets/icon-1024.png" />
     <script>
       // Тема — до першого малювання, щоб світла не блимала темною
       try {
-        if (localStorage.getItem("workoutTheme") === "light") {
+        // «system» — як у телефоні (та сама логіка, що в theme.js)
+        var t = localStorage.getItem("workoutTheme");
+        if (t === "light" || (t === "system" && window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches)) {
           document.documentElement.setAttribute("data-theme", "light");
           document.querySelector('meta[name="theme-color"]').setAttribute("content", "#ffffff");
         }
@@ -21,51 +23,255 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <!-- Новий спільний дизайн (поки лише тут), style.css сторінка не підключає -->
     <link rel="stylesheet" href="../design.css" />
-    <link rel="stylesheet" href="shooting.css" />
+    <link rel="stylesheet" href="fund.css" />
+    <!-- Версія зафіксована, як на головній -->
+    <script defer src="https://cdn.jsdelivr.net/npm/chart.js@4.6.1/dist/chart.umd.min.js"></script>
   </head>
   <body>
     <header class="appbar">
-      <a href="../index.html" class="icon-btn" aria-label="На головну">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6" /></svg>
-      </a>
-      <h1 class="appbar-title">Стрільба</h1>
-      <button type="button" id="themeToggle" class="icon-btn" aria-label="Світла тема"></button>
+      <button type="button" id="fundMenuTrigger" class="icon-btn" aria-label="Меню" aria-controls="fundSideMenu" aria-expanded="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+      </button>
+      <h1 class="appbar-title">Фундамент</h1>
     </header>
-    <div id="status" class="status" role="status">Перевірка доступу…</div>
+    <div id="status" class="status" role="status">Підключення…</div>
 
-    <!-- Лише для власника -->
-    <main id="shContent" class="page sh-page" hidden>
-      <nav class="tabs" role="tablist" aria-label="Розділи">
-        <button type="button" class="tab active" data-tab="journal" role="tab" aria-selected="true">Журнал</button>
-        <button type="button" class="tab" data-tab="stats" role="tab" aria-selected="false">Статистика</button>
-        <button type="button" class="tab" data-tab="ref" role="tab" aria-selected="false">Довідник</button>
-      </nav>
-      <section id="panelJournal" class="sh-panel" role="tabpanel" aria-label="Журнал"></section>
-      <section id="panelStats" class="sh-panel" role="tabpanel" aria-label="Статистика" hidden></section>
-      <section id="panelRef" class="sh-panel" role="tabpanel" aria-label="Довідник" hidden></section>
+    <!-- БІЧНЕ МЕНЮ -->
+    <nav id="fundSideMenu" class="drawer" aria-label="Меню" aria-hidden="true" tabindex="-1">
+      <div class="drawer-head">
+        <span class="drawer-title">Меню</span>
+        <button type="button" id="fundCloseMenu" class="icon-btn" aria-label="Закрити меню">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
+      </div>
+      <a href="../index.html" class="drawer-link">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6" /></svg>
+        Кімната Рекордів
+      </a>
+      <div class="drawer-group">
+        <label class="drawer-row">
+          <span class="drawer-row-text">
+            <span class="drawer-row-title">Приховати суми</span>
+            <span class="drawer-row-sub">Розмиті, доки не торкнешся</span>
+          </span>
+          <input type="checkbox" id="hideSums" class="switch" role="switch" />
+        </label>
+      </div>
+      <div class="drawer-group">
+        <button type="button" class="drawer-row" data-open="goal">
+          <span class="drawer-row-title">Ціль</span>
+          <span class="drawer-row-val" id="menuGoalVal"></span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+        </button>
+        <button type="button" class="drawer-row" data-open="rates">
+          <span class="drawer-row-title">Курси</span>
+          <span class="drawer-row-val" id="menuRatesVal"></span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+        </button>
+        <button type="button" class="drawer-row" data-open="income">
+          <span class="drawer-row-title">Доходи</span>
+          <span class="drawer-row-val" id="menuIncomeVal"></span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+        </button>
+        <button type="button" class="drawer-row" data-open="data">
+          <span class="drawer-row-title">Дані</span>
+          <span class="drawer-row-val" id="menuDataVal"></span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+        </button>
+        <button type="button" class="drawer-row" data-open="start">
+          <span class="drawer-row-title">При відкритті</span>
+          <span class="drawer-row-val" id="menuStartVal"></span>
+          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
+        </button>
+      </div>
+    </nav>
+    <div id="fundMenuOverlay" class="scrim"></div>
+
+    <main class="page">
+      <!-- ГІСТЬ: розділ особистий -->
+      <section id="fundLocked" class="locked" hidden>
+        <div class="locked-icon">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
+        </div>
+        <h2 class="locked-title">Особистий розділ</h2>
+        <p class="locked-text">Фундамент бачить лише власник. Увійди як адмін у Кімнаті Рекордів.</p>
+        <a class="btn btn-secondary" href="../index.html">Відкрити Кімнату Рекордів</a>
+      </section>
+
+      <div id="fundApp" hidden>
+        <div class="tabs" role="tablist" aria-label="Розділи фундаменту">
+          <button type="button" class="tab fund-tab active" data-tab="capital" role="tab" aria-selected="true" aria-controls="tabCapital">Капітал</button>
+          <button type="button" class="tab fund-tab" data-tab="income" role="tab" aria-selected="false" aria-controls="tabIncome">Доходи</button>
+        </div>
+
+        <!-- ================= КАПІТАЛ ================= -->
+        <section id="tabCapital" role="tabpanel">
+          <div class="goal">
+            <div class="goal-label">Ціль</div>
+            <div class="goal-value" id="fundGoalBase">$200 000</div>
+            <div class="goal-sub" id="fundGoalSub">у цінах квітня 2025</div>
+            <div class="goal-bar" role="presentation"><div class="goal-bar-fill" id="fundBarFill"></div></div>
+            <div class="goal-progress">
+              <span class="goal-percent sens" id="fundPercent">0%</span>
+              <span class="goal-remaining sens" id="fundRemaining"></span>
+            </div>
+          </div>
+
+          <div class="card stats">
+            <div class="stat">
+              <div class="stat-label">Маю</div>
+              <div class="stat-value sens" id="capUSD">$0</div>
+            </div>
+            <div class="stat">
+              <div class="stat-label">У гривнях</div>
+              <div class="stat-value sens" id="capUAH">0 ₴</div>
+            </div>
+            <div class="stat">
+              <div class="stat-label">Зміна</div>
+              <div class="stat-value" id="capDelta">—</div>
+              <div class="stat-sub" id="capDeltaRef"></div>
+            </div>
+          </div>
+
+          <!-- ЩО МАЮ ЗАРАЗ -->
+          <div class="card">
+            <h2 class="card-title">Що маю зараз</h2>
+            <p class="hint" id="capAsOf">Ще не записано.</p>
+            <div id="capAccounts" class="accounts"></div>
+            <button type="button" id="capEditBtn" class="btn btn-primary btn-block">Оновити стан</button>
+
+            <div id="capEditor" class="editor" hidden>
+              <p class="hint">Рахунки називаєш сам: «Моно», «Bybit», «Готівка $». Порожні рядки не зберігаються.</p>
+              <div id="capRows" class="edit-rows"></div>
+              <button type="button" id="capAddRow" class="btn btn-ghost">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Рахунок
+              </button>
+              <label class="field">
+                <span class="field-label">Дата стану</span>
+                <input type="date" id="capDate" />
+              </label>
+              <p class="hint hint-warn" id="capDateHint"></p>
+              <div class="editor-total" id="capEditorTotal"></div>
+              <div class="actions">
+                <button type="button" id="capSave" class="btn btn-primary btn-block">Зберегти стан</button>
+                <button type="button" id="capCancel" class="btn btn-secondary btn-block">Скасувати</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- ДИНАМІКА КАПІТАЛУ -->
+          <div class="card">
+            <h2 class="card-title">Скільки мав, $</h2>
+            <div class="chart-box sens" id="capChartBox" hidden><canvas id="capChart"></canvas></div>
+            <p class="hint" id="capChartEmpty">Графік з'явиться після другого збереженого стану.</p>
+            <details class="more" id="capHistoryWrap" hidden>
+              <summary id="capHistorySummary">Усі стани</summary>
+              <div id="capHistory" class="snaps"></div>
+            </details>
+          </div>
+
+          <!-- АРХІВ СТАРИХ ВНЕСКІВ -->
+          <details class="card more archive" id="depArchive" hidden>
+            <summary id="depSummary">Архів внесків</summary>
+            <p class="hint">Старий журнал внесків — лише для перегляду. У прогрес до цілі не входить.</p>
+            <div id="depList"></div>
+          </details>
+        </section>
+
+        <!-- ================= ДОХОДИ ================= -->
+        <section id="tabIncome" role="tabpanel" hidden>
+          <nav class="inc-nav" id="incNav" aria-label="Перейти до">
+            <button type="button" class="pill-sub active" data-jump="incFormCard" aria-current="true">Записати</button>
+            <button type="button" class="pill-sub" data-jump="incJournal">Журнал</button>
+          </nav>
+
+          <!-- ФОРМА -->
+          <div class="card inc-form" id="incFormCard">
+            <h2 class="card-title" id="incFormTitle">Новий запис</h2>
+
+            <div class="field-row">
+              <label class="field">
+                <span class="field-label">Дата</span>
+                <input type="date" id="incDate" />
+              </label>
+              <label class="field">
+                <span class="field-label">Валюта</span>
+                <select id="incCurrency">
+                  <option value="UAH">₴ гривня</option>
+                  <option value="USD">$ долар</option>
+                  <option value="EUR">€ євро</option>
+                  <option value="USDT">USDT</option>
+                </select>
+              </label>
+            </div>
+            <p class="hint" id="incDateHint"></p>
+
+            <!-- Свій список джерел: вбудований datalist у Brave/Android не відкривається -->
+            <div class="combo">
+              <label class="field">
+                <span class="field-label">Джерело</span>
+                <input type="text" id="incSource" placeholder="Напр. грошове забезпечення" autocomplete="off" enterkeyhint="next"
+                  role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="incSourceSuggest" />
+              </label>
+              <div class="suggest" id="incSourceSuggest" role="listbox" aria-label="Джерела" hidden></div>
+            </div>
+
+            <label class="field">
+              <span class="field-label">Сума</span>
+              <input type="number" id="incAmount" min="0" step="any" inputmode="decimal" placeholder="0" enterkeyhint="next" />
+            </label>
+
+            <label class="field">
+              <span class="field-label">Нотатка</span>
+              <input type="text" id="incNote" placeholder="Необов'язково" enterkeyhint="done" />
+            </label>
+
+            <div class="actions">
+              <button type="button" id="incSave" class="btn btn-primary btn-block">Записати</button>
+              <button type="button" id="incCancel" class="btn btn-secondary btn-block" hidden>Скасувати</button>
+            </div>
+          </div>
+
+          <!-- ЖУРНАЛ -->
+          <section class="journal" id="incJournal" aria-labelledby="incJournalTitle">
+            <div class="journal-head">
+              <h2 class="section-title" id="incJournalTitle">Журнал</h2>
+            </div>
+            <div class="pills" id="incPeriods" role="group" aria-label="Період"></div>
+            <div class="journal-filter">
+              <button type="button" class="pill pill-select" id="incSourceBtn" aria-haspopup="dialog">Усі джерела</button>
+            </div>
+            <div class="journal-sum">
+              <div class="sum-label" id="incSumLabel">Отримано за останні 12 місяців</div>
+              <div class="sum-value sens" id="incSumValue">0 ₴</div>
+              <div class="sum-extra sens" id="incSumExtra"></div>
+              <div class="sum-meta" id="incSumMeta"></div>
+            </div>
+            <div id="incList" class="journal-list"></div>
+            <div id="incEmpty" class="empty" hidden></div>
+          </section>
+        </section>
+      </div>
     </main>
 
-    <div id="sh404" class="sh-404" hidden>
-      <div class="sh-404-code">404</div>
-      <div class="sh-404-msg">Сторінку не знайдено</div>
+    <!-- НИЖНЯ ПАНЕЛЬ: налаштування журналу, запис -->
+    <div id="sheetScrim" class="scrim sheet-scrim"></div>
+    <div id="sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabindex="-1" hidden>
+      <div class="sheet-handle" aria-hidden="true"></div>
+      <div class="sheet-head">
+        <h2 class="sheet-title" id="sheetTitle"></h2>
+        <button type="button" class="icon-btn" id="sheetClose" aria-label="Закрити">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+        </button>
+      </div>
+      <div class="sheet-body" id="sheetBody"></div>
     </div>
 
-    <div id="shFoot" class="sh-foot" hidden>
-      <button type="button" id="shAddBtn" class="btn btn-primary btn-block">Записати</button>
-    </div>
+    <input type="file" id="csvFile" accept=".csv,text/csv,text/plain" hidden />
+    <div id="fundToast" class="toast" role="status" aria-live="polite"></div>
 
-    <!-- Нижні панелі будує shooting.js (запис, картки зброї й набою, ТТХ, довідник) -->
-    <div id="shScrim" class="scrim"></div>
-    <div id="shSheets"></div>
-
-    <!-- Підказки для полів форми: зі свого журналу й із довідника -->
-    <datalist id="dlWeapon"></datalist>
-    <datalist id="dlCaliber"></datalist>
-    <datalist id="dlAmmo"></datalist>
-    <datalist id="dlGrenade"></datalist>
-    <datalist id="dlGrenadeType"></datalist>
-
-    <script type="module" src="shooting.js"></script>
+    <script type="module" src="fund.js"></script>
   </body>
 </html>
