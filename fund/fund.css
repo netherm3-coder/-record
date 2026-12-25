@@ -4,21 +4,10 @@
    ================================================================ */
 
 /* ---------- Гість ---------- */
-.locked { padding: 48px 8px; text-align: center; }
-.locked-icon {
-  width: 64px;
-  height: 64px;
-  margin: 0 auto 16px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background: var(--surface);
-  color: var(--text-2);
-}
-.locked-icon svg { width: 28px; height: 28px; }
-.locked-title { font-size: 20px; font-weight: 700; }
-.locked-text { margin: 8px auto 20px; max-width: 32ch; color: var(--text-2); }
+/* Не власнику — «404», як в інших приватних модулях */
+.fund-404 { padding-top: 24vh; text-align: center; color: var(--text-3); }
+.fund-404-code { font-size: 72px; font-weight: 700; line-height: 1; letter-spacing: -0.03em; }
+.fund-404-msg { margin-top: 8px; font-size: 15px; }
 
 /* Правила Firestore не пускають */
 .notice {
@@ -255,3 +244,45 @@
   .field-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .edit-line { grid-template-columns: minmax(0, 1fr) minmax(0, 6rem) 38px; }
 }
+
+/* ---------- Нижня панель: рівні, налаштування, підтвердження ---------- */
+.sheet-back { margin-left: -10px; }
+.set-list .drawer-row { margin: 0; padding-left: 0; padding-right: 0; border-radius: 0; color: var(--text); }
+.set-list .drawer-row + .drawer-row { border-top: 1px solid var(--line); }
+.sheet-msg { margin: 0 0 16px; font-size: 15px; line-height: 1.45; color: var(--text-2); }
+/* Другий дотик: кнопка червоніє й питає «Точно?» */
+.btn-danger.armed { background: var(--down); border-color: var(--down); color: #ffffff; }
+.btn-danger.armed svg { stroke: #ffffff; }
+.icon-btn.armed {
+  width: auto;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--down);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+}
+/* З «←» заголовок лишається ліворуч, як без неї */
+.sheet-back:not([hidden]) + .sheet-title { flex: 1; min-width: 0; }
+
+/* ---------- Розподіл доходу (вкладка «Капітал», вмикається в налаштуваннях) ---------- */
+.plan-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.plan-head .card-title { margin: 0; }
+.plan-month { font-size: 13px; color: var(--text-3); white-space: nowrap; }
+.plan-income { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: 10px; font-size: 14px; color: var(--text-2); }
+.plan-income b { font-size: 20px; font-weight: 700; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.plan-rows { margin-top: 10px; border-top: 1px solid var(--line); }
+.plan-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px 0; font-size: 15px; }
+.plan-rows .plan-row + .plan-row { border-top: 1px solid var(--line); }
+.plan-row small { margin-left: 6px; font-size: 13px; color: var(--text-3); white-space: nowrap; }
+.plan-row b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.plan-save b { color: var(--up); }
+.plan-block { border-top: 1px solid var(--line); }
+.plan-note { padding-bottom: 8px; font-size: 13px; line-height: 1.45; color: var(--text-2); }
+.plan-basis { padding-top: 8px; border-top: 1px solid var(--line); color: var(--text-3); }
+.plan-empty { margin-top: 10px; }
+/* Панель налаштувань розподілу */
+.plan-switch { margin: 0 0 8px; padding-left: 0; padding-right: 0; border-radius: 0; border-bottom: 1px solid var(--line); color: var(--text); }
+.plan-f3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.plan-f2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.plan-f3 .field-label, .plan-f2 .field-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -31,73 +31,22 @@
   </head>
   <body>
     <header class="appbar">
-      <button type="button" id="fundMenuTrigger" class="icon-btn" aria-label="Меню" aria-controls="fundSideMenu" aria-expanded="false">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
-      </button>
+      <a href="../index.html" class="icon-btn" aria-label="Кімната Рекордів">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6" /></svg>
+      </a>
       <h1 class="appbar-title">Фундамент</h1>
+      <button type="button" id="fundSettingsBtn" class="icon-btn" aria-label="Налаштування Фундаменту" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.3 3.2h3.4l.5 2.4 1.6.9 2.3-.8 1.7 2.9-1.8 1.6v1.8l1.8 1.6-1.7 2.9-2.3-.8-1.6.9-.5 2.4h-3.4l-.5-2.4-1.6-.9-2.3.8-1.7-2.9 1.8-1.6v-1.8L4.2 8.6l1.7-2.9 2.3.8 1.6-.9z" /><circle cx="12" cy="12" r="2.8" /></svg>
+      </button>
     </header>
     <div id="status" class="status" role="status">Підключення…</div>
 
-    <!-- БІЧНЕ МЕНЮ -->
-    <nav id="fundSideMenu" class="drawer" aria-label="Меню" aria-hidden="true" tabindex="-1">
-      <div class="drawer-head">
-        <span class="drawer-title">Меню</span>
-        <button type="button" id="fundCloseMenu" class="icon-btn" aria-label="Закрити меню">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
-        </button>
-      </div>
-      <a href="../index.html" class="drawer-link">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6" /></svg>
-        Кімната Рекордів
-      </a>
-      <div class="drawer-group">
-        <label class="drawer-row">
-          <span class="drawer-row-text">
-            <span class="drawer-row-title">Приховати суми</span>
-            <span class="drawer-row-sub">Розмиті, доки не торкнешся</span>
-          </span>
-          <input type="checkbox" id="hideSums" class="switch" role="switch" />
-        </label>
-      </div>
-      <div class="drawer-group">
-        <button type="button" class="drawer-row" data-open="goal">
-          <span class="drawer-row-title">Ціль</span>
-          <span class="drawer-row-val" id="menuGoalVal"></span>
-          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
-        </button>
-        <button type="button" class="drawer-row" data-open="rates">
-          <span class="drawer-row-title">Курси</span>
-          <span class="drawer-row-val" id="menuRatesVal"></span>
-          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
-        </button>
-        <button type="button" class="drawer-row" data-open="income">
-          <span class="drawer-row-title">Доходи</span>
-          <span class="drawer-row-val" id="menuIncomeVal"></span>
-          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
-        </button>
-        <button type="button" class="drawer-row" data-open="data">
-          <span class="drawer-row-title">Дані</span>
-          <span class="drawer-row-val" id="menuDataVal"></span>
-          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
-        </button>
-        <button type="button" class="drawer-row" data-open="start">
-          <span class="drawer-row-title">При відкритті</span>
-          <span class="drawer-row-val" id="menuStartVal"></span>
-          <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
-        </button>
-      </div>
-    </nav>
-    <div id="fundMenuOverlay" class="scrim"></div>
 
     <main class="page">
-      <!-- ГІСТЬ: розділ особистий -->
-      <section id="fundLocked" class="locked" hidden>
-        <div class="locked-icon">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
-        </div>
-        <h2 class="locked-title">Особистий розділ</h2>
-        <p class="locked-text">Фундамент бачить лише власник. Увійди як адмін у Кімнаті Рекордів.</p>
-        <a class="btn btn-secondary" href="../index.html">Відкрити Кімнату Рекордів</a>
+      <!-- Не власнику — «404», як в інших приватних модулях -->
+      <section id="fund404" class="fund-404" hidden>
+        <div class="fund-404-code">404</div>
+        <div class="fund-404-msg">Сторінку не знайдено</div>
       </section>
 
       <div id="fundApp" hidden>
@@ -135,6 +84,8 @@
             </div>
           </div>
 
+          <!-- РОЗПОДІЛ ДОХОДУ: вмикається в налаштуваннях -->
+          <div class="card plan" id="planCard" hidden></div>
           <!-- ЩО МАЮ ЗАРАЗ -->
           <div class="card">
             <h2 class="card-title">Що маю зараз</h2>
@@ -261,6 +212,9 @@
     <div id="sheet" class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle" tabindex="-1" hidden>
       <div class="sheet-handle" aria-hidden="true"></div>
       <div class="sheet-head">
+        <button type="button" class="icon-btn sheet-back" id="sheetBack" aria-label="Назад" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5M11 6l-6 6 6 6" /></svg>
+        </button>
         <h2 class="sheet-title" id="sheetTitle"></h2>
         <button type="button" class="icon-btn" id="sheetClose" aria-label="Закрити">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>

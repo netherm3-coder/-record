@@ -106,6 +106,15 @@ const DEFAULTS = {
   goalStart: "2025-04-12",    // коли поставив ціль
   manualRates: {},
   hiddenSources: [],
+  // Розподіл доходу (Налаштування → «Розподіл доходу»); вимкнено, доки не ввімкнеш
+  planOn: false,
+  planNeeds: 50,              // % доходу місяця: базові витрати
+  planWants: 30,              //                  вільні витрати
+  planSave: 20,               //                  відкласти
+  planCushionMonths: 6,       // подушка — місяців витрат
+  planCapitalMult: 300,       // капітал без роботи — × місячних витрат (правило 4%: 25 річних)
+  planExpenseMode: "income",  // "income" — базовий % від середнього доходу; "own" — свої витрати
+  planExpenses: 0,            // свої витрати на місяць, ₴
 };
 const settings = { ...DEFAULTS };
 
@@ -117,6 +126,19 @@ function applySettings(d) {
   settings.goalStart = /^\d{4}-\d{2}-\d{2}$/.test(d.goalStart || "") ? d.goalStart : DEFAULTS.goalStart;
   settings.manualRates = d.manualRates && typeof d.manualRates === "object" ? d.manualRates : {};
   settings.hiddenSources = Array.isArray(d.hiddenSources) ? d.hiddenSources : [];
+  settings.planOn = d.planOn === true;
+  const pct = (v, def) => (v !== undefined && num(v) >= 0 && num(v) <= 100 ? num(v) : def);
+  settings.planNeeds = pct(d.planNeeds, DEFAULTS.planNeeds);
+  settings.planWants = pct(d.planWants, DEFAULTS.planWants);
+  settings.planSave = pct(d.planSave, DEFAULTS.planSave);
+  if (Math.abs(settings.planNeeds + settings.planWants + settings.planSave - 100) > 0.01) {
+    settings.planNeeds = DEFAULTS.planNeeds; settings.planWants = DEFAULTS.planWants; settings.planSave = DEFAULTS.planSave;
+  }
+  const m = num(d.planCushionMonths), k = num(d.planCapitalMult);
+  settings.planCushionMonths = m >= 1 && m <= 24 ? m : DEFAULTS.planCushionMonths;
+  settings.planCapitalMult = k >= 1 && k <= 1000 ? k : DEFAULTS.planCapitalMult;
+  settings.planExpenseMode = d.planExpenseMode === "own" ? "own" : "income";
+  settings.planExpenses = num(d.planExpenses) > 0 ? num(d.planExpenses) : 0;
 }
 
 async function saveSettings(patch, okText) {
@@ -305,15 +327,17 @@ function scrollToEl(el) { el.scrollIntoView({ behavior: reduceMotion ? "auto" : 
 window.addEventListener("themechange", () => renderCapChart(true));
 
 // ================= ДОСТУП =================
-// Фундамент бачить лише власник: гостям — заглушка, жодних запитів до бази.
+// Фундамент бачить лише власник; решті — «404», як в інших приватних модулях, і жодних запитів до бази.
 // Слухач входу підключається в самому кінці файлу (див. СТАРТ), коли все вже оголошено.
 
 function onAuth(user) {
   isAdmin = _isOwner(user);
-  $("fundLocked").hidden = isAdmin;
+  $("fund404").hidden = isAdmin;
   $("fundApp").hidden = !isAdmin;
+  $("fundSettingsBtn").hidden = !isAdmin;
+  $("status").hidden = !isAdmin;
   if (isAdmin) start();
-  else { stop(); closeSheet(); setStatus("Лише для власника"); }
+  else { stop(); closeSheet(); }
 }
 
 function start() {
@@ -486,6 +510,7 @@ function renderCapital(withChart = true) {
 
   renderCapHistory();
   if (withChart) renderCapChart();
+  renderPlan();
 }
 
 function renderCapHistory() {
@@ -509,7 +534,7 @@ function renderCapHistory() {
   }));
   $("capHistory").querySelectorAll("[data-del-snap]").forEach((b) => b.addEventListener("click", async () => {
     const id = b.dataset.delSnap;
-    if (!confirm("Видалити стан на " + fmtDate(id) + "?")) return;
+    if (!armButton(b, "Точно?")) return;
     try {
       const res = await commit(deleteDoc(doc(db, "fund_snapshots", id)));
       toast("Видалено" + (res === "slow" ? OFFLINE_NOTE : ""));
@@ -584,6 +609,73 @@ function renderCapChart(animate = false) {
       },
     },
   });
+}
+
+// ---------- Розподіл доходу ----------
+// Правило 50/30/20 від доходу місяця (того, що отримав на руки), подушка — місяці витрат,
+// капітал без роботи — × місячних витрат (300 — правило 4%: 25 річних витрат).
+// Витрати — свої або базовий % від середнього доходу за останні 6 повних місяців:
+// один великий місяць не перекручує подушку й капітал. Подушку з капіталом не порівнюємо.
+function toUAH(amount, cur, r = effRates()) { return cur === "UAH" ? num(amount) : toUSD(amount, cur, r) * r.usdUah; }
+function monthIncomeUAH(k, r) {
+  return incomes.filter((e) => incomeMonth(e) === k).reduce((sum, e) => sum + toUAH(e.amount, e.currency || "UAH", r), 0);
+}
+// Середній дохід за повні місяці (до 6), починаючи з місяця першого запису
+function avgIncomeUAH(r) {
+  const first = incomes.reduce((m, e) => { const k = incomeMonth(e); return k && (!m || k < m) ? k : m; }, "");
+  const cur = monthKey();
+  const months = [];
+  for (let i = 1; i <= 6; i++) {
+    const k = shiftMonth(cur, -i);
+    if (first && k >= first) months.push(k);
+  }
+  if (!months.length) return { avg: 0, n: 0 };
+  return { avg: months.reduce((sum, k) => sum + monthIncomeUAH(k, r), 0) / months.length, n: months.length };
+}
+function renderPlan() {
+  const card = $("planCard");
+  if (!card) return;
+  card.hidden = !isAdmin || !settings.planOn;
+  if (card.hidden) { card.innerHTML = ""; return; }
+  const r = effRates();
+  const k = monthKey();
+  const income = monthIncomeUAH(k, r);
+  const own = settings.planExpenseMode === "own" && settings.planExpenses > 0;
+  const { avg, n } = avgIncomeUAH(r);
+  const base = n ? avg : income; // повних місяців ще немає — від поточного
+  const expenses = own ? settings.planExpenses : (base * settings.planNeeds) / 100;
+  const uah = (v) => fmtInt(v) + " ₴";
+  const pctTxt = (v) => fmtUpTo(v, 1) + "%";
+  const row = (label, sub, value, cls = "") =>
+    '<div class="plan-row' + (cls ? " " + cls : "") + '"><span>' + label + (sub ? "<small>" + sub + "</small>" : "") + "</span>" +
+    '<b class="sens">' + value + "</b></div>";
+
+  let html = '<div class="plan-head"><h2 class="card-title">Розподіл доходу</h2><span class="plan-month">' + monthName(k) + "</span></div>";
+  if (income > 0) {
+    html +=
+      '<div class="plan-income"><span>Отримано за місяць</span><b class="sens">' + uah(income) + "</b></div>" +
+      '<div class="plan-rows">' +
+        row("Базові витрати", pctTxt(settings.planNeeds), "до " + uah((income * settings.planNeeds) / 100)) +
+        row("Вільні витрати", pctTxt(settings.planWants), "до " + uah((income * settings.planWants) / 100)) +
+        row("Відкласти", pctTxt(settings.planSave), uah((income * settings.planSave) / 100), "plan-save") +
+      "</div>";
+  } else {
+    html += '<p class="hint plan-empty">Цього місяця доходів ще не записано — розподіл зʼявиться з першим записом.</p>';
+  }
+  if (expenses > 0) {
+    const capital = expenses * settings.planCapitalMult;
+    html +=
+      '<div class="plan-block">' + row("Подушка", "×" + fmtUpTo(settings.planCushionMonths, 1), uah(expenses * settings.planCushionMonths)) + "</div>" +
+      '<div class="plan-block">' + row("Капітал без роботи", "×" + fmtUpTo(settings.planCapitalMult, 0), uah(capital)) +
+        '<div class="plan-note sens">≈ ' + fmtUSD(capital / r.usdUah) + ". Ціль Фундаменту зараз — " + fmtGoal(adjustedTarget()) + ".</div>" +
+      "</div>" +
+      '<div class="plan-note plan-basis">Витрати — <span class="sens">' + uah(expenses) + "</span> на місяць" +
+        (own ? ", свої" : ": " + pctTxt(settings.planNeeds) + " середнього доходу " +
+          (n ? "за " + n + " " + plural(n, "місяць", "місяці", "місяців") : "цього місяця")) + ".</div>";
+  } else {
+    html += '<p class="hint">Подушка й капітал зʼявляться з першими доходами — або впиши свої витрати в налаштуваннях.</p>';
+  }
+  card.innerHTML = html;
 }
 
 // ---------- Редактор «Що маю зараз» ----------
@@ -788,6 +880,7 @@ function renderIncome() {
   renderSourceBtn();
   renderJournal();
   updateNav();
+  renderPlan();
 }
 
 function renderPeriods() {
@@ -932,13 +1025,41 @@ window.addEventListener("scroll", updateNav, { passive: true });
 window.addEventListener("resize", updateNav);
 
 // ================= НИЖНЯ ПАНЕЛЬ =================
+// Рівні: openChild відкриває панель на рівень нижче (Налаштування → Ціль → …); «←» у заголовку
+// і кнопка «Назад» телефона повертають на рівень вище, з верхнього — закривають панель.
+// Кожен рівень — запис в історії браузера, тож «Назад» не викидає зі сторінки.
+let sheetOpen = false;
+let sheetParents = [];   // як знову відкрити рівні вище
+let sheetOnClose = null; // підтвердження: закрили без відповіді — «ні»
+let histDepth = 0;       // скільки записів історії тримає відкрита панель
+let ignorePop = 0;
+
+function histPush() {
+  try {
+    history.pushState({ fundSheet: histDepth + 1 }, "");
+    histDepth++;
+  } catch (e) { /* без історії — «Назад» просто закриє сторінку */ }
+}
+function dropOnClose() {
+  const fn = sheetOnClose;
+  sheetOnClose = null;
+  if (fn) fn();
+}
+
 function openSheet(title, html, opener, kind = null) {
+  if (!sheetOpen) {
+    sheetOpen = true;
+    sheetParents = [];
+    sheetOpener = opener || document.activeElement;
+    histPush();
+  }
+  dropOnClose();
   sheetSeq++;
   sheetKind = kind;
-  if ($("sheet").hidden) sheetOpener = opener || document.activeElement;
   $("sheetTitle").textContent = title;
   $("sheetBody").innerHTML = html;
   $("sheetBody").scrollTop = 0;
+  $("sheetBack").hidden = sheetParents.length === 0;
   $("sheet").hidden = false;
   $("sheetScrim").classList.add("show");
   document.body.classList.add("no-scroll");
@@ -946,10 +1067,24 @@ function openSheet(title, html, opener, kind = null) {
   // Фокус — на саму панель: читач екрана оголосить її, а рамка фокуса не з'являється від дотику
   $("sheet").focus({ preventScroll: true });
 }
-function closeSheet() {
-  if ($("sheet").hidden) return;
+// Панель на рівень нижче: reopenParent знову відкриває поточну
+function openChild(reopenParent, openFn) {
+  sheetParents.push(reopenParent);
+  histPush();
+  openFn();
+}
+function sheetUp() {
+  if (histDepth > 0) history.back();
+  else if (sheetParents.length) sheetParents.pop()();
+  else closeSheet();
+}
+function closeSheet(fromPop = false) {
+  if (!sheetOpen) return;
+  sheetOpen = false;
+  dropOnClose();
   const seq = ++sheetSeq;
   sheetKind = null;
+  sheetParents = [];
   $("sheet").classList.remove("open");
   $("sheetScrim").classList.remove("show");
   document.body.classList.remove("no-scroll");
@@ -960,9 +1095,60 @@ function closeSheet() {
   }, reduceMotion ? 0 : 230);
   if (sheetOpener && document.contains(sheetOpener)) sheetOpener.focus({ preventScroll: true });
   sheetOpener = null;
+  // Закрили кнопкою — прибираємо записи історії, які тримала панель
+  if (fromPop !== true && histDepth > 0) {
+    const n = histDepth;
+    histDepth = 0;
+    ignorePop++;
+    try { history.go(-n); } catch (e) { ignorePop--; }
+  }
 }
-$("sheetClose").addEventListener("click", closeSheet);
-$("sheetScrim").addEventListener("click", closeSheet);
+window.addEventListener("popstate", () => {
+  if (ignorePop > 0) { ignorePop--; return; }
+  if (histDepth > 0) histDepth--;
+  if (!sheetOpen) return;
+  if (sheetParents.length) sheetParents.pop()();
+  else closeSheet(true);
+});
+$("sheetClose").addEventListener("click", () => closeSheet());
+$("sheetScrim").addEventListener("click", () => closeSheet());
+$("sheetBack").addEventListener("click", sheetUp);
+
+// Підтвердження в панелі замість вікна браузера: true — погодився; закрив чи «Скасувати» — false
+function confirmSheet(title, message, okLabel) {
+  return new Promise((resolve) => {
+    openSheet(title,
+      '<p class="sheet-msg">' + esc(message) + "</p>" +
+      '<div class="actions">' +
+        '<button type="button" class="btn btn-primary btn-block" id="cfOk">' + esc(okLabel) + "</button>" +
+        '<button type="button" class="btn btn-secondary btn-block" id="cfCancel">Скасувати</button>' +
+      "</div>", document.activeElement, "confirm");
+    sheetOnClose = () => resolve(false);
+    $("cfOk").addEventListener("click", () => {
+      sheetOnClose = null;
+      closeSheet();
+      resolve(true);
+    });
+    $("cfCancel").addEventListener("click", () => closeSheet());
+  });
+}
+
+// Видалення другим дотиком: перший — кнопка червоніє й питає, за 3,5 с повертається як була
+function armButton(btn, armedHTML) {
+  if (btn.classList.contains("armed")) return true;
+  const was = btn.innerHTML;
+  const wasLabel = btn.getAttribute("aria-label");
+  btn.classList.add("armed");
+  btn.innerHTML = armedHTML;
+  if (wasLabel) btn.setAttribute("aria-label", btn.textContent.trim());
+  setTimeout(() => {
+    if (!document.contains(btn)) return;
+    btn.classList.remove("armed");
+    btn.innerHTML = was;
+    if (wasLabel) btn.setAttribute("aria-label", wasLabel);
+  }, 3500);
+  return false;
+}
 
 // ---------- Джерело журналу ----------
 $("incSourceBtn").addEventListener("click", (e) => openSourceSheet(e.currentTarget));
@@ -991,7 +1177,8 @@ function openSourceSheet(opener) {
     renderIncome();
     closeSheet();
   }));
-  body.querySelectorAll("[data-rename]").forEach((b) => b.addEventListener("click", () => openRename(b.dataset.rename)));
+  body.querySelectorAll("[data-rename]").forEach((b) => b.addEventListener("click", () =>
+    openChild(() => openSourceSheet(), () => openRename(b.dataset.rename))));
 }
 
 // Перейменувати джерело в усіх його записах; назва іншого джерела — об'єднати з ним
@@ -1011,16 +1198,24 @@ function openRename(from) {
   input.focus();
   input.select();
   input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); $("renameSave").click(); } });
-  $("renameBack").addEventListener("click", () => openSourceSheet());
+  $("renameBack").addEventListener("click", sheetUp);
+  // Назва змінилась — «Зберегти» перепитує, що саме станеться
+  input.addEventListener("input", () => {
+    const b = $("renameSave");
+    if (b.classList.contains("armed")) { b.classList.remove("armed"); b.textContent = "Зберегти"; }
+  });
   $("renameSave").addEventListener("click", async () => {
     const to = canonicalSource(input.value, from);
     if (!to) { toast("Назва не може бути порожньою", true); return; }
-    if (to === from) { openSourceSheet(); return; }
+    if (to === from) { sheetUp(); return; }
     const list = incomes.filter((e) => srcName(e) === from);
     const merge = sourceNames().includes(to);
-    if (!confirm((merge ? "Об'єднати «" + from + "» з «" + to + "»?" : "Перейменувати «" + from + "» на «" + to + "»?") +
-      "\nЗаписів: " + list.length + ".")) return;
     const btn = $("renameSave");
+    if (!btn.classList.contains("armed")) {
+      btn.classList.add("armed");
+      btn.textContent = (merge ? "Об'єднати з «" + to + "»" : "Перейменувати") + ": " + list.length + " " + plural(list.length, "запис", "записи", "записів") + "?";
+      return;
+    }
     btn.disabled = true;
     try {
       let slow = false;
@@ -1098,8 +1293,7 @@ function editIncome(id) {
 
 async function deleteIncome(id) {
   const e = incomes.find((x) => x.id === id);
-  if (!e || !confirm("Видалити «" + e.source + "», " + fmtAmount(e.amount, e.currency || "UAH") +
-    (e.date ? " за " + fmtDate(e.date) : "") + "?")) return;
+  if (!e || !armButton($("recDelete"), ICON.trash + "Точно видалити?")) return;
   try {
     const res = await commit(deleteDoc(doc(db, "income_logs", id)));
     if (editingIncomeId === id) resetIncomeForm();
@@ -1224,13 +1418,16 @@ $("csvFile").addEventListener("change", async () => {
   if (!f) return;
   let text;
   try { text = await f.text(); } catch (e) { toast("Не вдалося прочитати файл", true); return; }
-  openImportPreview(parseImport(text));
+  const res = parseImport(text);
+  // Вибрали файл із панелі «Дані» — перегляд на рівень нижче, «Назад» повертає до «Дані»
+  if (sheetOpen && sheetKind === "data") openChild(() => openMenuSheet("data"), () => openImportPreview(res));
+  else openImportPreview(res);
 });
 
 function openImportPreview(res) {
   if (res.error) {
     openSheet("Завантаження з CSV", '<p class="hint">' + esc(res.error) + '</p><div class="actions"><button type="button" class="btn btn-secondary btn-block" id="impBack">Назад</button></div>', null, "import");
-    $("impBack").addEventListener("click", () => openMenuSheet("data"));
+    $("impBack").addEventListener("click", sheetUp);
     return;
   }
   const n = res.ok.length;
@@ -1319,12 +1516,14 @@ $("incSave").addEventListener("click", async () => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast("Вкажи дату", true); return; }
   if (!source) { toast("Вкажи джерело", true); $("incSource").focus(); return; }
   if (!Number.isFinite(amount) || amount <= 0) { toast("Вкажи суму", true); $("incAmount").focus(); return; }
-  if (date > todayISO() && !confirm(fmtDate(date) + " ще не настало. Все одно записати?")) return;
+  if (date > todayISO() && !(await confirmSheet("Дата ще не настала", fmtDate(date) + " ще не настало. Все одно записати?", "Записати"))) return;
   // Та сама сума в тій самій валюті за той самий день — найімовірніше подвійне натискання
   const dup = incomes.find((x) => x.id !== editingIncomeId && x.date === date &&
     (x.currency || "UAH") === currency && Math.abs(num(x.amount) - amount) < 0.005);
-  if (dup && !confirm("За " + fmtDate(date) + " уже є " + fmtAmount(amount, currency) + " — «" + dup.source + "». " +
-    (editingIncomeId ? "Зберегти зміни все одно?" : "Записати ще один такий самий?"))) return;
+  if (dup && !(await confirmSheet("Схожий запис уже є",
+    "За " + fmtDate(date) + " уже є " + fmtAmount(amount, currency) + " — «" + dup.source + "». " +
+      (editingIncomeId ? "Зберегти зміни все одно?" : "Записати ще один такий самий?"),
+    editingIncomeId ? "Зберегти" : "Записати ще один"))) return;
 
   const data = { date, month: date.slice(0, 7), source, amount, currency, note, updatedAt: Date.now() };
   const btn = $("incSave");
@@ -1367,15 +1566,48 @@ const START_LABELS = { last: "Остання вкладка", capital: "Капі
 let startTab = loadPref("fundStartTab", "last");
 if (!START_LABELS[startTab]) startTab = "last";
 
-function renderMenuValues() {
-  $("menuGoalVal").textContent = fmtGoal(settings.goalAmount);
+function menuValues() {
   const own = RATE_DEFS.filter((d) => isManual(d.key)).length;
-  $("menuRatesVal").textContent = own ? "свої: " + own : "USD " + fmtDec(rate("usdUah"), 2) + " ₴";
   const hidden = settings.hiddenSources.length;
-  $("menuIncomeVal").textContent = "запис у " + CUR_SHORT[incCurrency] + (hidden ? ", сховано " + hidden : "");
-  $("menuDataVal").textContent = "CSV";
-  $("menuStartVal").textContent = startTab === "last" ? "Остання" : START_LABELS[startTab];
+  return {
+    goal: fmtGoal(settings.goalAmount),
+    rates: own ? "свої: " + own : "USD " + fmtDec(rate("usdUah"), 2) + " ₴",
+    income: "запис у " + CUR_SHORT[incCurrency] + (hidden ? ", сховано " + hidden : ""),
+    plan: settings.planOn ? [settings.planNeeds, settings.planWants, settings.planSave].map((v) => fmtUpTo(v, 1)).join(" / ") : "вимкнено",
+    data: "CSV",
+    start: startTab === "last" ? "Остання" : START_LABELS[startTab],
+  };
 }
+// Відкрита панель «Налаштування» — оновлюємо значення в її рядках
+function renderMenuValues() {
+  if (sheetKind !== "settings") return;
+  const v = menuValues();
+  $("sheetBody").querySelectorAll("[data-val]").forEach((el) => { el.textContent = v[el.dataset.val] || ""; });
+}
+
+const CHEV = '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>';
+function openSettingsSheet(opener) {
+  const v = menuValues();
+  const row = (kind, title) =>
+    '<button type="button" class="drawer-row" data-open="' + kind + '"><span class="drawer-row-title">' + title + "</span>" +
+    '<span class="drawer-row-val" data-val="' + kind + '">' + esc(v[kind]) + "</span>" + CHEV + "</button>";
+  const html =
+    '<div class="set-list">' +
+      '<label class="drawer-row" for="hideSums">' +
+        '<span class="drawer-row-text"><span class="drawer-row-title">Приховати суми</span><span class="drawer-row-sub">Розмиті, доки не торкнешся</span></span>' +
+        '<input type="checkbox" id="hideSums" class="switch" role="switch"' + (document.body.classList.contains("hide-sums") ? " checked" : "") + " />" +
+      "</label>" +
+      row("goal", "Ціль") + row("rates", "Курси") + row("income", "Доходи") + row("plan", "Розподіл доходу") + row("data", "Дані") + row("start", "При відкритті") +
+    "</div>";
+  openSheet("Налаштування", html, opener, "settings");
+  $("hideSums").addEventListener("change", () => {
+    savePref("fundHideSums", $("hideSums").checked ? "1" : "");
+    applyHideSums($("hideSums").checked);
+  });
+  $("sheetBody").querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", () =>
+    openChild(() => openSettingsSheet(), () => openMenuSheet(b.dataset.open))));
+}
+$("fundSettingsBtn").addEventListener("click", (e) => openSettingsSheet(e.currentTarget));
 
 function segHTML(name, items, current, label) {
   return '<div class="seg" role="radiogroup" aria-label="' + label + '">' + items.map(([v, l]) =>
@@ -1390,10 +1622,11 @@ function wireSeg(name, onPick) {
 }
 
 function openMenuSheet(kind) {
-  const opener = $("fundMenuTrigger");
+  const opener = $("fundSettingsBtn");
   if (kind === "goal") openGoalSheet(opener);
   else if (kind === "rates") openRatesSheet(opener);
   else if (kind === "income") openIncomeSheet(opener);
+  else if (kind === "plan") openPlanSheet(opener);
   else if (kind === "data") openDataSheet(opener);
   else if (kind === "start") openStartSheet(opener);
 }
@@ -1517,6 +1750,70 @@ function openIncomeSheet(opener) {
   }));
 }
 
+// ---------- Розподіл доходу ----------
+function openPlanSheet(opener) {
+  let mode = settings.planExpenseMode;
+  const inp = (id, label, value, attrs) =>
+    '<label class="field"><span class="field-label">' + label + '</span><input type="number" id="' + id + '" inputmode="decimal" ' + attrs + ' value="' + value + '" /></label>';
+  const html =
+    '<label class="drawer-row plan-switch" for="pOn">' +
+      '<span class="drawer-row-text"><span class="drawer-row-title">Показувати на вкладці «Капітал»</span></span>' +
+      '<input type="checkbox" id="pOn" class="switch" role="switch"' + (settings.planOn ? " checked" : "") + " />" +
+    "</label>" +
+    '<div class="plan-f3">' +
+      inp("pNeeds", "Базові, %", settings.planNeeds, 'min="0" max="100" step="any"') +
+      inp("pWants", "Вільні, %", settings.planWants, 'min="0" max="100" step="any"') +
+      inp("pSave", "Відкласти, %", settings.planSave, 'min="0" max="100" step="any"') +
+    "</div>" +
+    '<p class="hint" id="pSum"></p>' +
+    '<div class="plan-f2">' +
+      inp("pCushion", "Подушка, місяців", settings.planCushionMonths, 'min="1" max="24" step="1"') +
+      inp("pCap", "Капітал, × витрат", settings.planCapitalMult, 'min="1" max="1000" step="1"') +
+    "</div>" +
+    '<div class="field"><span class="field-label">Місячні витрати</span>' +
+      segHTML("pexp", [["income", "Базові від доходу"], ["own", "Свої"]], mode, "Місячні витрати") + "</div>" +
+    '<label class="field" id="pExpField"' + (mode === "own" ? "" : " hidden") + '><span class="field-label">Свої витрати на місяць, ₴</span>' +
+      '<input type="number" id="pExp" min="0" step="any" inputmode="decimal" value="' + (settings.planExpenses || "") + '" /></label>' +
+    '<p class="hint" style="margin-top:8px">×300 — правило 4%: 25 річних витрат. Без своїх витрат беру базовий % від середнього доходу ' +
+      "за останні 6 повних місяців. Картка — лише на вкладці «Капітал», журнал доходів не змінюється.</p>" +
+    '<div class="actions"><button type="button" class="btn btn-primary btn-block" id="pSaveBtn">Зберегти</button></div>';
+  openSheet("Розподіл доходу", html, opener, "plan");
+  const val = (id) => parseFloat(String($(id).value).replace(",", "."));
+  const sumHint = () => {
+    const t = val("pNeeds") + val("pWants") + val("pSave");
+    const ok = Number.isFinite(t) && Math.abs(t - 100) <= 0.01;
+    $("pSum").textContent = Number.isFinite(t) ? "Разом " + fmtUpTo(t, 1) + "%" + (ok ? "" : " — має бути 100") : "Впиши три відсотки";
+    $("pSum").classList.toggle("hint-warn", !ok);
+  };
+  ["pNeeds", "pWants", "pSave"].forEach((id) => $(id).addEventListener("input", sumHint));
+  sumHint();
+  // Перемикач діє одразу; числа — кнопкою «Зберегти»
+  $("pOn").addEventListener("change", () => {
+    const on = $("pOn").checked;
+    saveSettings({ planOn: on }, on ? "Розподіл доходу ввімкнено" : "Розподіл доходу вимкнено");
+  });
+  wireSeg("pexp", (v) => {
+    mode = v;
+    $("pExpField").hidden = v !== "own";
+    if (v === "own") $("pExp").focus();
+  });
+  $("pSaveBtn").addEventListener("click", () => {
+    const needs = val("pNeeds"), wants = val("pWants"), save = val("pSave");
+    const months = val("pCushion"), mult = val("pCap"), exp = val("pExp");
+    if (![needs, wants, save].every((v) => Number.isFinite(v) && v >= 0 && v <= 100)) { toast("Відсотки — від 0 до 100", true); return; }
+    if (Math.abs(needs + wants + save - 100) > 0.01) { toast("Відсотки мають давати разом 100", true); return; }
+    if (!(months >= 1 && months <= 24)) { toast("Подушка — від 1 до 24 місяців", true); return; }
+    if (!(mult >= 1 && mult <= 1000)) { toast("Множник капіталу — від 1 до 1000", true); return; }
+    if (mode === "own" && !(exp > 0)) { toast("Впиши свої витрати на місяць", true); $("pExp").focus(); return; }
+    closeSheet();
+    saveSettings({
+      planNeeds: needs, planWants: wants, planSave: save,
+      planCushionMonths: months, planCapitalMult: mult,
+      planExpenseMode: mode, planExpenses: mode === "own" ? Math.round(exp * 100) / 100 : settings.planExpenses,
+    }, "Розподіл доходу збережено");
+  });
+}
+
 // ---------- Дані ----------
 function openDataSheet(opener) {
   const html =
@@ -1552,13 +1849,10 @@ function openStartSheet(opener) {
 // Суми розмиті; дотик відкриває одну на 10 секунд (і не спрацьовує як натискання рядка)
 function applyHideSums(on) {
   document.body.classList.toggle("hide-sums", on);
-  $("hideSums").checked = on;
+  const sw = document.getElementById("hideSums");
+  if (sw) sw.checked = on;
 }
 applyHideSums(loadPref("fundHideSums", "") === "1");
-$("hideSums").addEventListener("change", () => {
-  savePref("fundHideSums", $("hideSums").checked ? "1" : "");
-  applyHideSums($("hideSums").checked);
-});
 document.addEventListener("click", (e) => {
   if (!document.body.classList.contains("hide-sums")) return;
   const el = e.target.closest && e.target.closest(".sens:not(.shown)");
@@ -1569,42 +1863,10 @@ document.addEventListener("click", (e) => {
   setTimeout(() => el.classList.remove("shown"), 10000);
 }, true);
 
-// ---------- Бічне меню ----------
-{
-  const trigger = $("fundMenuTrigger");
-  const menu = $("fundSideMenu");
-  const overlay = $("fundMenuOverlay");
-  const openMenu = () => {
-    renderMenuValues();
-    menu.classList.add("open");
-    menu.setAttribute("aria-hidden", "false");
-    overlay.classList.add("show");
-    trigger.setAttribute("aria-expanded", "true");
-    document.body.classList.add("no-scroll");
-    menu.focus({ preventScroll: true });
-  };
-  const closeMenu = (focusTrigger = true) => {
-    if (!menu.classList.contains("open")) return;
-    menu.classList.remove("open");
-    menu.setAttribute("aria-hidden", "true");
-    overlay.classList.remove("show");
-    trigger.setAttribute("aria-expanded", "false");
-    document.body.classList.remove("no-scroll");
-    if (focusTrigger) trigger.focus({ preventScroll: true });
-  };
-  trigger.addEventListener("click", () => (menu.classList.contains("open") ? closeMenu() : openMenu()));
-  $("fundCloseMenu").addEventListener("click", () => closeMenu());
-  overlay.addEventListener("click", () => closeMenu());
-  menu.querySelectorAll("[data-open]").forEach((b) => b.addEventListener("click", () => {
-    closeMenu(false);
-    openMenuSheet(b.dataset.open);
-  }));
-  document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape") return;
-    if (!$("sheet").hidden) closeSheet();
-    else closeMenu();
-  });
-}
+// ---------- Клавіатура ----------
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && sheetOpen) closeSheet();
+});
 
 // ================= СТАРТ =================
 setTab(startTab === "last" ? loadPref("fundTab", "capital") : startTab);
