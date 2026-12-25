@@ -330,6 +330,9 @@ onAuthStateChanged(auth, (user) => {
   if (adminVisitorsBtn) adminVisitorsBtn.style.display = "flex";
   const shootingBtnShow = document.getElementById("shootingBtn");
   if (shootingBtnShow) shootingBtnShow.style.display = "flex";
+  // Фундамент — лише власнику (решта бачить «404», як в інших приватних модулях)
+  const fundBtnShow = document.getElementById("fundBtn");
+  if (fundBtnShow) fundBtnShow.style.display = "flex";
   const cansBtnShow = document.getElementById("cansBtn");
   if (cansBtnShow) cansBtnShow.style.display = "flex";
   const vybirkoviBtnShow = document.getElementById("vybirkoviBtn");
@@ -345,6 +348,8 @@ onAuthStateChanged(auth, (user) => {
   if (adminVisitorsBtnHide) adminVisitorsBtnHide.style.display = "none";
   const shootingBtnHide = document.getElementById("shootingBtn");
   if (shootingBtnHide) shootingBtnHide.style.display = "none";
+  const fundBtnHide = document.getElementById("fundBtn");
+  if (fundBtnHide) fundBtnHide.style.display = "none";
   const cansBtnHide = document.getElementById("cansBtn");
   if (cansBtnHide) cansBtnHide.style.display = cansEditor ? "flex" : "none";
   const vybirkoviBtnHide = document.getElementById("vybirkoviBtn");
@@ -375,7 +380,16 @@ onAuthStateChanged(auth, (user) => {
   // Дати відліку: власнику — ще й приватні (тверезість, навіть схована від гостей)
   _listenProfilePrivate(owner);
   _onProfileChange();
+  _syncDrawerGroups();
 });
+
+// Група меню, у якій для цього акаунта не лишилось жодного пункту (у гостя — усі приватні модулі),
+// ховається цілком — інакше лишалась би зайва лінія-роздільник
+function _syncDrawerGroups() {
+  document.querySelectorAll("#sideMenu .drawer-group").forEach((g) => {
+    g.hidden = ![...g.children].some((el) => el.style.display !== "none" && !el.hidden);
+  });
+}
 {
   const adminSecretBtnEl = document.getElementById("adminSecretBtn");
   if (adminSecretBtnEl) {

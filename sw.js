@@ -1,4 +1,4 @@
-const CACHE_NAME = "records-room-v21";
+const CACHE_NAME = "records-room-v23";
 
 const BYPASS = [
   /firestore\.googleapis\.com/,
