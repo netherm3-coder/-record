@@ -1237,6 +1237,18 @@ input[type="number"]::-webkit-outer-spin-button {
    ================================================================ */
 .export-info { margin: 4px 0 8px; color: var(--text-2); font-size: 14px; line-height: 1.5; text-align: center; }
 
+/* «Вивантажити все»: перелік розділів і скільки записів прочитано */
+.fx { padding-bottom: 14px; }
+.fx-btn { grid-column: 1 / -1; }
+.fx-info { margin: 4px 0 0; font-size: 15px; line-height: 1.5; }
+.fx-list { margin: 14px 0 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+.fx-list li { display: flex; justify-content: space-between; gap: 16px; padding: 7px 0; font-size: 14px; }
+.fx-n { flex: none; color: var(--text-2); }
+.fx-status { margin: 12px 0 0; font-size: 15px; font-weight: 600; line-height: 1.45; }
+.fx-status:empty { display: none; }
+.fx-err { color: var(--down); font-weight: 500; }
+.fx .hint { margin: 12px 0 0; }
+
 /* Ціль рекорду — одне велике число */
 #goalInput {
   margin-bottom: 15px;

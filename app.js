@@ -197,6 +197,17 @@ document.getElementById("workoutDate").valueAsDate = new Date();
   });
   document.getElementById("setSoberPublic")?.addEventListener("change", (e) => _saveSoberPublic(e.target.checked));
   document.getElementById("setExportRow")?.addEventListener("click", () => window.showExportModal?.());
+  // Усі дані сайту одним файлом (грудень 2026: перенесення в додаток) — модуль вантажимо лише за потреби
+  document.getElementById("setFullExportRow")?.addEventListener("click", async () => {
+    if (!isAdmin) return;
+    try {
+      const [m, appVersion] = await Promise.all([import("./full_export.js"), _appVersionName()]);
+      m.openFullExport({ db, appVersion });
+    } catch (e) {
+      console.error("full_export:", e);
+      showToast("Не вдалося відкрити вивантаження — перевір мережу", "err");
+    }
+  });
   document.getElementById("setUpdateRow")?.addEventListener("click", _updateApp);
 }
 
@@ -221,6 +232,8 @@ function _renderAccount(user, owner, helper) {
   if (home) home.hidden = !owner;
   const ped = document.getElementById("setPedestalRow");
   if (ped) ped.hidden = !owner;
+  const full = document.getElementById("setFullExportRow");
+  if (full) full.hidden = !owner;
 }
 
 // Версія — назва кешу в sw.js (records-room-vN), її підвищують з кожним оновленням сайту
